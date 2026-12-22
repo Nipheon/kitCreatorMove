@@ -476,7 +476,9 @@ export async function generateRandomKit(
     if (used.has(id)) lockedDuplicates.push(i);
     used.add(id);
   }
-  for (const s of avoid) used.add(await identity(s));
+  const avoided = new Set<string>();
+  for (const s of avoid) avoided.add(await identity(s));
+  avoided.forEach(id => used.add(id));
 
   usable.forEach(s => {
     if (!lockedIds.has(s.id)) pools[poolCategoryFor(s)].push(s);
@@ -550,6 +552,9 @@ export async function generateRandomKit(
       for (const pair of pairs) await applyPartnerRule(ctx, pair);
     }
   }
+
+  // Those were skipped for this draw only: no pad holds their audio, so they are not duplicates.
+  for (const s of usable) if (s.isDuplicate && avoided.has(await identity(s))) s.isDuplicate = false;
 
   const result: KitResult = { kit, layout, ...summarisePads(kit, layout, availableRoles(usable)) };
   if (lockedDuplicates.length > 0) result.lockedDuplicates = lockedDuplicates;

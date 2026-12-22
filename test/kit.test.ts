@@ -3978,6 +3978,7 @@ await test('a refill after Exclude does not bring back the same audio under anot
     const samples = [excluded, { ...kicks[1] }, { ...kicks[2] }];
     const result = await generateRandomKit(samples, [], {}, undefined, { identityOf: identity, avoid: [excluded] });
     assert.ok(!result.kit.some(s => s?.name === 'k1 copy.wav'), `run ${run} put the copy back`);
+    assert.ok(!samples[1].isDuplicate, 'skipped for this draw only, not flagged: no pad holds that audio');
   }
 });
 
