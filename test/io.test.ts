@@ -1102,6 +1102,21 @@ await test('odd-length data chunks get the RIFF pad byte', async () => {
   }
 });
 
+await test('an AIFF that cannot be converted is rejected at import', async () => {
+  const noSound = aiffFile({}).slice(0, 38); // FORM + COMM, no SSND
+  const files = [
+    new File([noSound], 'nossnd.aif'),
+    new File([aiffFile({ frames: 0 })], 'noframes.aif'),
+    new File([aiffFile({ ch: 9, sound: Array(18).fill(1) })], 'nine.aif'),
+    new File([aiffFile({ sound: [] })], 'empty.aif'),
+    new File([aiffFile({})], 'good.aif')
+  ];
+  const report = { converted: [], rejected: [] as { name: string; reason: string }[], skippedFolders: [] };
+  const groups = await quiet(() => getFilesFromFileList(files, { report }));
+  assert.deepEqual(groups.flatMap(g => g.files.map(f => f.file.name)), ['good.aif']);
+  assert.deepEqual(report.rejected.map(r => r.name), ['nossnd.aif', 'noframes.aif', 'nine.aif', 'empty.aif']);
+});
+
 if (failures > 0) {
   console.error(`\n${failures} test(s) failed`);
   process.exit(1);

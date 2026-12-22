@@ -88,6 +88,10 @@ export function aiffRejection(format: AiffFormat): string | null {
   if (format.numChannels < 1 || format.bitsPerSample < 1 || format.bitsPerSample > 32 || !(format.sampleRate > 0)) {
     return 'AIFF with an invalid COMM chunk';
   }
+  const rate = Math.round(format.sampleRate);
+  if (format.numChannels > 8 || rate < 1 || rate > 4_000_000) return 'AIFF with a channel count or sample rate that cannot be converted';
+  const frameBytes = format.numChannels * Math.ceil(format.bitsPerSample / 8);
+  if (format.sampleFrames === 0 || (format.sound && format.sound.size < frameBytes)) return 'AIFF with no sound';
   return null;
 }
 
@@ -101,7 +105,6 @@ export function aiffToWav(buffer: ArrayBuffer): Blob | null {
   const { numChannels: ch, bitsPerSample: bits } = format;
   const rate = Math.round(format.sampleRate);
   const width = Math.ceil(bits / 8);
-  if (ch > 8 || rate < 1 || rate > 4_000_000) return null;
 
   const frameBytes = ch * width;
   const frames = Math.min(format.sampleFrames, Math.floor(Math.min(format.sound.size, buffer.byteLength - format.sound.offset) / frameBytes));

@@ -150,7 +150,8 @@ async function prepareAiff(file: File, report: DropReport): Promise<File | null>
       format = parseAiffFormat(head, file.size);
       if (format !== null || head.byteLength >= file.size) break;
     }
-    if (format === null && file.size > HEAD_STEPS[HEAD_STEPS.length - 1]) {
+    // Also when the head held `COMM` but no `SSND`: the sound may start further in.
+    if (format === null ? file.size > HEAD_STEPS[HEAD_STEPS.length - 1] : !format.sound) {
       format = parseAiffFormat(await file.arrayBuffer());
     }
   } catch (err) {
@@ -158,7 +159,7 @@ async function prepareAiff(file: File, report: DropReport): Promise<File | null>
     return file;
   }
   if (format === null) return file;
-  const reason = aiffRejection(format);
+  const reason = aiffRejection(format) ?? (format.sound ? null : 'AIFF with no sound');
   if (reason) {
     report.rejected.push({ name: file.name, reason });
     return null;
