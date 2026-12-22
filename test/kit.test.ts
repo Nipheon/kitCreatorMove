@@ -3927,6 +3927,12 @@ await test('ABC Samba C Hat and O Hat', async () => {
   // assert.equal(categorizeSample('ABC_Samba_OHat.wav'), 'OHH');
 });
 
+await test('a name or folder holding "constructor" classifies instead of throwing', () => {
+  assert.deepEqual(classifySample('Constructor 01.wav'), { category: 'Other', kind: 'other' });
+  assert.equal(categorizeSample('01.wav', '/Beat Constructor'), 'Other');
+  assert.equal(categorizeSample('BeatConstructor_01.wav'), 'Other');
+});
+
 if (failures > 0) {
   console.error(`\n${failures} test(s) failed`);
   process.exit(1);

@@ -759,7 +759,7 @@ function classifyKind(text: string, isFile = false, folderBlocksWeak = false): C
   // Hats: identify the family first, then narrow only on an explicit qualifier.
   // A token beginning "hh" is a hi-hat: packs write HHCD0 / HHOD0 with the level
   // code glued on, which no whole-token or four-character rule would catch.
-  const gluedQualifier = tokens.map(t => GLUED_HAT_QUALIFIERS[t]).find(Boolean);
+  const gluedQualifier = tokens.map(t => (Object.hasOwn(GLUED_HAT_QUALIFIERS, t) ? GLUED_HAT_QUALIFIERS[t] : undefined)).find(Boolean);
   if (gluedQualifier) return withDefault(gluedQualifier);
 
   const isHat = has(HAT) || /\bhi hat\b/.test(joined) || tokens.some(t => t.startsWith('hh'));
