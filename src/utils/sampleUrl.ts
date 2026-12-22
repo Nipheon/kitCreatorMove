@@ -14,7 +14,7 @@ const auditions = new WeakMap<File, Promise<string | null>>();
 
 /**
  * Browsers cannot play AIFF in an `<audio>` element, so a pad holding one auditions a WAV made from it
- * (`auditionUrl`). The export is unaffected: it writes the original file.
+ * (`auditionUrl`). The export converts on its own (`exporter.ts`) and does not use these URLs.
  */
 export const needsAuditionConversion = (sample: Sample): boolean =>
   !sample.url && /\.aiff?$/i.test(sample.file.name);

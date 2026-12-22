@@ -1613,7 +1613,7 @@ export default function App() {
               </label>
               <p className='text-sm leading-snug text-text-subtle'>
                 Cuts anything below -60 dBFS from each end. Applied on export only — pads
-                always audition the original file.
+                always play the untrimmed sound.
               </p>
             </div>
 
@@ -1757,7 +1757,7 @@ export default function App() {
                   {batchCount > 1
                     ? `Downloads the kit on screen, then ${batchCount - 1} new random kit${batchCount - 1 !== 1 ? 's' : ''}. Locked pads stay the same in all.`
                     : 'Downloads only the kit on screen.'}
-                  {fittingKits < batchSize && ` Your samples fill ${fittingKits} kit${fittingKits !== 1 ? 's' : ''} before they have to repeat, so no more are made.`}
+                  {fittingKits < batchSize && ` Your samples fill ${fittingKits} kit${fittingKits !== 1 ? 's' : ''} before every category has to repeat, so no more are made.`}
                 </p>
               </div>
               <fieldset className='space-y-2' disabled={isExporting}>
@@ -1859,7 +1859,8 @@ export default function App() {
                     </div>
                   </li>
                   <li><strong className='text-text-bright'>Space:</strong> Generates a new kit from anywhere on the page, except while you are typing in a field, another button or link has focus (Space then activates it) or the manual is open.</li>
-                  <li><strong className='text-text-bright'>Split Bottom Bar:</strong> Click the left side (<code className='text-accent-yellow font-mono'>Lock</code>) to hold a sample across re-rolls. Click the right side (<code className='text-accent-yellow font-mono'>Refresh</code>) to randomize only that single pad.</li>
+                  <li><strong className='text-text-bright'>Bottom Bar:</strong> Three buttons on each pad. <code className='text-accent-yellow font-mono'>Edit</code> opens the sample browser to choose this pad's sample, <code className='text-accent-yellow font-mono'>Shuffle</code> randomizes only this pad, <code className='text-accent-yellow font-mono'>Lock</code> holds the sample across re-rolls.</li>
+                  <li><strong className='text-text-bright'>Choosing a Sample:</strong> In the browser opened from a pad, cursor keys move and play, and <code className='text-accent-yellow font-mono'>Enter</code> or a double-click puts the sample on the pad. A sample that is already on another pad swaps places with this one, and a lock moves with its sample. <code className='text-accent-yellow font-mono'>X</code> leaves a sample out of every kit or brings it back.</li>
                   <li><strong className='text-text-bright'>Exclude Sample:</strong> Click the ban icon in the sample name row to exclude a sample from future kit rolls.</li>
                   <li><strong className='text-text-bright'>Preview Kit:</strong> Plays every pad in order, 750ms apart (350ms with the Quick switch, which also cuts each pad off at the next), so you can hear the whole kit without clicking sixteen times. Clicking anywhere, pressing any key, or hitting the button again stops it.</li>
                   <li><strong className='text-text-bright'>Auto:</strong> Ticking this runs that preview automatically after each Generate Random Kit, so rolling through kits is a listening job rather than a clicking one.</li>
@@ -1875,8 +1876,8 @@ export default function App() {
                   <li><strong className='text-text-bright'>When Filters Apply:</strong> Skip Loops and Skip Non-Drums change what the <em>next</em> kit is built from. The counts above them update straight away, but the kit on screen is left alone — nothing is taken off a pad you are listening to. Hit Generate to apply them.</li>
                   <li><strong className='text-text-bright'>Disable a Type:</strong> Each row of the Breakdown by Type card has an eye icon. Switching a type off leaves every sample of it out of generation, exactly like disabling a source folder, and the grid drops that column. Closed hats take generic hats with them, and percussion takes crashes.</li>
                   <li><strong className='text-text-bright'>Disable a Kind:</strong> Kick, snare, clap and percussion rows open a list of the finer sound types the library holds (toms, shakers, bells, chimes, rimshots, rides and so on), each with its own eye icon, so "no toms" is one click. The lists stay closed until you open them. Switching a kind off regenerates the unlocked pads straight away; locked pads keep their sample.</li>
-                  <li><strong className='text-text-bright'>Trim Silence:</strong> Tick box above the download buttons, on by default. Turn it off to keep every sample's audio exactly as it is. <strong>It only happens on export</strong> — the pads always play your original files untouched, so what you hear while building a kit is the untrimmed sample and nothing on disk is ever modified. What it does to the audio is in section 6.</li>
-                  <li><strong className='text-text-bright'>Download Kit / Batch Download:</strong> Download Kit saves the kit on screen. Batch Download opens a dialog where you pick up to 10 kits: the kit on screen plus new randomized ones. You get fewer if your samples run out: it stops at the number of kits they fill before any sample has to repeat. By default each kit downloads as its own <code className='text-text-bright font-mono text-sm bg-surface-code px-1.5 py-0.5 rounded'>.ablpresetbundle</code> file, one after another; your browser may ask once to allow multiple downloads, so choose Allow. Choose One zip to get a single zip archive instead.</li>
+                  <li><strong className='text-text-bright'>Trim Silence:</strong> Tick box above the download buttons, on by default. Turn it off to keep every sample's audio exactly as it is. <strong>It only happens on export</strong> — the pads always play the untrimmed sound (AIFF files through a WAV copy made in the page), and nothing on disk is ever modified. What it does to the audio is in section 6.</li>
+                  <li><strong className='text-text-bright'>Download Kit / Batch Download:</strong> Download Kit saves the kit on screen. Batch Download opens a dialog where you pick up to 10 kits: the kit on screen plus new randomized ones. You get fewer if your samples run out: it stops at the number of kits they fill before every category has to repeat (see section 5). By default each kit downloads as its own <code className='text-text-bright font-mono text-sm bg-surface-code px-1.5 py-0.5 rounded'>.ablpresetbundle</code> file, one after another; your browser may ask once to allow multiple downloads, so choose Allow. Choose One zip to get a single zip archive instead.</li>
                   <li><strong className='text-text-bright'>Device Transfer:</strong> Each exported <code className='text-text-bright font-mono text-sm bg-surface-code px-1.5 py-0.5 rounded'>.ablpresetbundle</code> is a single file, not a folder: upload it to your Ableton Move. If you chose One zip, unzip it first.</li>
                 </ul>
               </section>
@@ -1900,7 +1901,7 @@ export default function App() {
               <section className='space-y-2.5'>
                 <h3 className='text-sm sm:text-base font-bold uppercase tracking-wider text-accent-yellow'>6. How Samples Are Sorted & Filtered</h3>
                 <ul className='list-disc pl-6 space-y-2 text-text-light'>
-                  <li><strong className='text-text-bright'>Skip Loops:</strong> Leaves out files whose name or folder marks them as a loop — "loop", a bar count, or a tempo like 128bpm. A file that says "break" or "breakbeat" in its own name also counts, but only if it could not be categorised — a snare called "Break Snare" is still a snare, and a pack named "Breaks Vol 2" keeps all of its one-shots.</li>
+                  <li><strong className='text-text-bright'>Skip Loops:</strong> Leaves out files marked as loops: "loop" in the file or folder name, or a bar count or a tempo like 128bpm in the file name. A file that says "break" or "breakbeat" in its own name also counts, but only if it could not be categorised — a snare called "Break Snare" is still a snare, and a pack named "Breaks Vol 2" keeps all of its one-shots.</li>
                   <li><strong className='text-text-bright'>Skip Non-Drums:</strong> Leaves out uncategorised files that look like effects, vocals, scratches or melodic material, and anything sitting in an Extras, Imported or Misc folder. Only ever applies to files the app could not categorise, so a sample called "Bass Kick" is unaffected.</li>
                   <li><strong className='text-text-bright'>Trim Silence:</strong> Trims leading and trailing silence (&lt; -60 dBFS) and re-encodes at the original sample rate and bit depth. Whether trimming is on or off, WAV metadata chunks (tags, loop points, embedded notes) are removed on export, since the Move cannot use them.</li>
                 </ul>

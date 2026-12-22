@@ -1,9 +1,9 @@
 /**
- * AIFF / AIFF-C: reading the `COMM` chunk at import, and an audition-only conversion to WAV.
+ * AIFF / AIFF-C: reading the `COMM` chunk at import, and the conversion to WAV used by audition and export.
  *
  * Chromium and Firefox cannot decode AIFF in an `<audio>` element (`canPlayType('audio/aiff')` is
- * `''`), so a pad holding one would be silent. `aiffToWav` builds a WAV for the preview only;
- * the export still writes the original file's bytes.
+ * `''`), so a pad holding one would be silent. `aiffToWav` builds a WAV for the preview, and the
+ * export writes the same conversion (the Move gets a `.wav`), so a change here changes exported audio.
  */
 
 export interface AiffFormat {
@@ -96,7 +96,7 @@ export function aiffRejection(format: AiffFormat): string | null {
 }
 
 /**
- * A PCM WAV with the same sound, for audition only. Returns null when the file cannot be
+ * A PCM WAV with the same sound, for audition and export. Returns null when the file cannot be
  * converted (not PCM, no sound data, an odd layout), so the caller can give up quickly.
  */
 export function aiffToWav(buffer: ArrayBuffer): Blob | null {
