@@ -1334,7 +1334,7 @@ export default function App() {
                     <button
                       type='button'
                       onClick={(e) => openBrowser(e.currentTarget)}
-                      // A generation in flight writes back the folder list it started with, undoing a disable.
+                      /* A generation in flight writes back the folder list it started with, undoing a disable. */
                       disabled={samples.length === 0 || isGenerating}
                       className='text-text-subtle hover:text-text-bright transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed'
                       title='Browse samples and disable the ones you do not want in kits'
@@ -1784,7 +1784,8 @@ export default function App() {
               })()}
               <button
                 onClick={async () => { await exportKit(batchCount, batchAsZip); setIsBatchOpen(false); }}
-                disabled={isEmpty || isExporting || isGenerating}
+                /* A drop still scanning ends in a new generation, which would cancel the batch without a word. */
+                disabled={isEmpty || isExporting || isGenerating || isLoading}
                 className='w-full py-3.5 bg-surface-solid text-text-inverse font-bold uppercase text-sm tracking-[0.2em] rounded flex items-center justify-center gap-2 hover:bg-surface-solid-hover transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer'
               >
                 {(isExporting || isGenerating) && <Loader2 className='w-4 h-4 animate-spin' />}
