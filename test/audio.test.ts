@@ -7,6 +7,7 @@
  * what a browser then does with it.
  */
 import assert from 'node:assert/strict';
+import { holdPlayback, startAudioKeepAlive } from '../src/utils/audioKeepAlive';
 import { EngineDeps, FADE_OUT_S, fadeOutAll, triggerFrom, Voice } from '../src/utils/audioEngine';
 
 let failures = 0;
@@ -217,6 +218,35 @@ await test('a voice is not wired while the context is not running, and wires on 
   t.context.state = 'running';
   await voice.play();
   assert.equal(t.gains.length, 1);
+});
+
+await test('the shared context runs while the page is active or a voice sounds, and is suspended otherwise', async () => {
+  let state = 'suspended';
+  let focused = true;
+  const listeners: Record<string, () => void> = {};
+  const g = globalThis as any;
+  g.document = { visibilityState: 'visible', hasFocus: () => focused, addEventListener: (t: string, f: () => void) => { listeners[t] = f; } };
+  g.window = { addEventListener: (t: string, f: () => void) => { listeners[t] = f; } };
+  g.AudioContext = class {
+    destination = {};
+    get state() { return state; }
+    resume() { state = 'running'; return Promise.resolve(); }
+    suspend() { state = 'suspended'; return Promise.resolve(); }
+    createConstantSource() { return { offset: { value: 1 }, connect() {}, start() {} }; }
+  };
+  assert.equal(await startAudioKeepAlive(), true);
+  focused = false; listeners.blur();
+  assert.equal(state, 'suspended', 'a background page releases the output');
+  const release = holdPlayback();
+  assert.equal(state, 'running', 'a sounding voice keeps it');
+  const second = holdPlayback();
+  release(); release();
+  assert.equal(state, 'running', 'a double release counts once');
+  second();
+  assert.equal(state, 'suspended', 'the last release hands it back');
+  focused = true; listeners.focus();
+  assert.equal(state, 'running');
+  delete g.document; delete g.window; delete g.AudioContext;
 });
 
 if (failures > 0) {
