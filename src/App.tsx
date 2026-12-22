@@ -175,6 +175,7 @@ export default function App() {
   const [isHelpOpen, setIsHelpOpen] = useState(false);
   const helpButtonRef = useRef<HTMLButtonElement>(null);
   const helpDialogRef = useRef<HTMLDivElement>(null);
+  const helpBodyRef = useRef<HTMLDivElement>(null);
   const [isBrowserOpen, setIsBrowserOpen] = useState(false);
   const browserOpenerRef = useRef<HTMLButtonElement | null>(null);
   /** The pad the browser was opened for, or null when it was opened from Usable Samples. */
@@ -495,6 +496,10 @@ export default function App() {
   const isExportingRef = useRef(false);
   isExportingRef.current = isExporting;
   useDialogKeys(isHelpOpen, helpButtonRef, helpDialogRef, () => setIsHelpOpen(false));
+  // Declared after the hook above, which focuses the dialog itself: the arrow and page keys scroll only the focused body.
+  useEffect(() => {
+    if (isHelpOpen) helpBodyRef.current?.focus();
+  }, [isHelpOpen]);
   useDialogKeys(isBatchOpen, batchButtonRef, batchDialogRef, () => setIsBatchOpen(false), () => !isExportingRef.current && !generating.current);
   // Registered once per open, so it reaches the newest closeBrowser (and its folders) through a ref.
   const closeBrowserRef = useRef<(pick?: Sample) => void>(() => {});
@@ -1817,7 +1822,7 @@ export default function App() {
             </div>
 
             {/* Modal Content Body */}
-            <div className='p-6 sm:p-8 overflow-y-auto space-y-7 text-sm sm:text-base text-text-lighter leading-relaxed'>
+            <div ref={helpBodyRef} tabIndex={0} className='p-6 sm:p-8 overflow-y-auto space-y-7 text-sm sm:text-base text-text-lighter leading-relaxed outline-none'>
               <div className='text-xs font-bold uppercase tracking-[0.25em] text-text-subtle border-b border-border-dark pb-1.5'>Using the app</div>
 
               <section className='space-y-2.5'>
