@@ -1137,8 +1137,10 @@ export function classifySample(name: string, directory = ''): Classified {
    */
   if (fromName?.category === 'Hat') {
     const folders = folderCandidates(directory);
+    // `folders` is a prefix of this: the hat folder may also be the outermost one, which `folders` leaves out.
+    const path = directory.split('/').filter(Boolean).reverse();
     for (let i = 0; i < folders.length; i++) {
-      const fromFolder = classify(folders[i]) ?? bareHatQualifier(folders[i], folders.filter((_, j) => j !== i));
+      const fromFolder = classify(folders[i]) ?? bareHatQualifier(folders[i], path.filter((_, j) => j !== i));
       if (fromFolder === 'CHH' || fromFolder === 'OHH') return withDefault(fromFolder);
     }
   }
@@ -1175,12 +1177,16 @@ export function classifySample(name: string, directory = ''): Classified {
     if (fromFolder && !(nameWeakDropped && WEAK_KINDS.includes(fromFolder.kind))) {
       // `Hats/Open/01.wav`: a generic hat folder is sharpened by a bare Open or Closed folder below it.
       if (fromFolder.category === 'Hat') {
-        const qualifier = folders.slice(0, i).map(f => bareHatQualifier(f, [folders[i]])).find(Boolean);
+        const qualifier = folders.filter((_, j) => j !== i).map(f => bareHatQualifier(f, [folders[i]])).find(Boolean);
         if (qualifier) return withDefault(qualifier);
       }
       return fromFolder;
     }
   }
+  // `Hats/Open/` dropped as a whole: the hat folder is the outermost one, which the loop above skips.
+  const root = directory.split('/').filter(Boolean)[0];
+  const rootQualifier = root ? folders.map(f => bareHatQualifier(f, [root])).find(Boolean) : null;
+  if (rootQualifier) return withDefault(rootQualifier);
   const nameTokens = tokenize(name, true);
   const weak = FALLBACK_WORDS.find(([words]) => nameTokens.some(t => words.includes(t)));
   if (weak && !looksNonDrum('Other', name, directory) && !looksLikeLoop(name, directory, 'Other')) return { category: weak[1], kind: weak[2] };

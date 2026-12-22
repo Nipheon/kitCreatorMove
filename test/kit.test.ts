@@ -3943,6 +3943,15 @@ await test('the ordinal "3rd" is not read as "rd" (ride)', () => {
   assert.equal(categorizeSample('03RD.wav'), 'Crash', 'a padded index with a ride code is not an ordinal');
 });
 
+await test('Open/Closed subfolders work when the dropped folder is the hat folder itself', () => {
+  assert.equal(categorizeSample('01.wav', '/Hats/Open'), 'OHH');
+  assert.equal(categorizeSample('01.wav', '/Hats/Closed'), 'CHH');
+  assert.equal(categorizeSample('Hat 01.wav', '/Hats/Open'), 'OHH');
+  assert.equal(categorizeSample('01.wav', '/Pack/Open/Hats'), 'OHH');
+  assert.equal(categorizeSample('Hat 01.wav', '/Pack/Open/Hats'), 'OHH');
+  assert.equal(categorizeSample('01.wav', '/Kicks/Open'), 'Other');
+});
+
 if (failures > 0) {
   console.error(`\n${failures} test(s) failed`);
   process.exit(1);
