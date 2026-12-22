@@ -585,6 +585,22 @@ export function placeSample(
   return { ...rest, kit, ...summarisePads(kit, current.layout, availableRoles(usable)) };
 }
 
+/**
+ * A lock protects a sample, not a position: when a pick swaps two pads (see `placeSample`), their locks
+ * swap with them, so the locked sample stays protected and no empty pad is left locked.
+ */
+export function swapLocks(
+  locks: readonly boolean[],
+  currentKit: (Sample | null)[],
+  index: number,
+  sample: Sample
+): boolean[] {
+  const next = [...locks];
+  const from = currentKit.findIndex((s, i) => i !== index && s?.id === sample.id);
+  if (from >= 0) [next[index], next[from]] = [locks[from], locks[index]];
+  return next;
+}
+
 export async function rerollSinglePad(
   samples: Sample[],
   currentKit: (Sample | null)[],

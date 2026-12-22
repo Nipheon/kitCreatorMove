@@ -19,7 +19,7 @@ import { isLooseGroupName, mergeScannedFolders, skippedFoldersNotice, uniqueLoos
 import { planRemove, planToggle } from './utils/folderGroups';
 import { expandCollections } from './utils/packSplit';
 import { recordKit, uniqueKitCount } from './utils/freshness';
-import { emptyKit, emptyPadsNotice, generateRandomKit, isUsableSample, KindCount, kindCountsByRow, KitOptions, KitResult, placeSample, rerollSinglePad } from './utils/kitGenerator';
+import { emptyKit, emptyPadsNotice, generateRandomKit, isUsableSample, KindCount, kindCountsByRow, KitOptions, KitResult, placeSample, rerollSinglePad, swapLocks } from './utils/kitGenerator';
 import { SampleKind } from './utils/kinds';
 import { BATCH_MAX, BATCH_MIN, loadBatchSize, loadQuickPreview, saveBatchSize, saveQuickPreview } from './utils/storedSettings';
 import { PROGRESS_DELAY_MS, shouldShowProgress } from './utils/progressVisibility';
@@ -964,6 +964,7 @@ export default function App() {
   const closeBrowser = async (pick?: Sample) => {
     if (generating.current) return;
     const placed = pick && browserPad !== null ? placeSample(kitResult, samples, browserPad, pick, kitOptions) : kitResult;
+    const locks = pick && browserPad !== null ? swapLocks(lockedPads, kitResult.kit, browserPad, pick) : lockedPads;
     const excluded = new Set(
       sourceFolders.flatMap(f => f.samples).filter(s => s.isExcluded && disabledThisSession.current.has(s.id)).map(s => s.id)
     );
@@ -972,7 +973,7 @@ export default function App() {
     setIsBrowserOpen(false);
     setBrowserPad(null);
     if (!stale) {
-      if (placed !== kitResult) setKitResult(placed);
+      if (placed !== kitResult) { setLockedPads(locks); setKitResult(placed); }
       return;
     }
     const remaining = enabledSamples(sourceFolders);
@@ -982,7 +983,7 @@ export default function App() {
       ? await runGeneration(report => generateRandomKit(remaining, survivors, freshOptions(kitOptions), held, { onProgress: report }))
       : { kit: survivors, layout: chooseLayout(remaining), substituted: [], empty: [], unavailableRoles: [] };
     if (!next) return;
-    setLockedPads(prev => prev.map((locked, idx) => (placed.kit[idx] && excluded.has(placed.kit[idx]!.id) ? false : locked)));
+    setLockedPads(locks.map((locked, idx) => (placed.kit[idx] && excluded.has(placed.kit[idx]!.id) ? false : locked)));
     setKitResult(next);
   };
   closeBrowserRef.current = closeBrowser;

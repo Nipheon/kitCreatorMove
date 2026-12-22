@@ -40,7 +40,7 @@ import {
 import { recordKit, uniqueKitCount } from '../src/utils/freshness';
 import { BATCH_MAX } from '../src/utils/storedSettings';
 import {
-  countKitsWithEmptyPads, emptyPadsNotice, generateRandomKit, isUsableSample, kindCountsByRow, placeSample, rerollSinglePad
+  countKitsWithEmptyPads, emptyPadsNotice, generateRandomKit, isUsableSample, kindCountsByRow, placeSample, rerollSinglePad, swapLocks
 } from '../src/utils/kitGenerator';
 import {
   buildBatch, DEFAULT_PREFIX, heldLayout, KIT_SUFFIXES, kitNameFor, MULTI_FOLDER_PREFIX,
@@ -3959,6 +3959,14 @@ await test('a "Drum and Bass" folder names a genre, it does not make its files n
   assert.equal(looksNonDrum('Other', 'drum and bass 01.wav'), false);
   assert.equal(looksNonDrum('Other', 'x1.wav', '/Pack/Bass'), true);
   assert.equal(looksNonDrum('Other', 'x1.wav', '/Pack/Drum and Bass/Vocals'), true);
+});
+
+await test('a lock follows its sample when a pick swaps two pads', () => {
+  const [a, b, c] = ['a.wav', 'b.wav', 'c.wav'].map(n => makeSample(n, 'Kick'));
+  const kit = [a, b, null];
+  assert.deepEqual(swapLocks([true, false, false], kit, 1, a), [false, true, false], 'the locked sample moves to pad 2');
+  assert.deepEqual(swapLocks([true, false, false], kit, 2, a), [false, false, true], 'no empty pad is left locked');
+  assert.deepEqual(swapLocks([false, true, false], kit, 1, c), [false, true, false], 'a sample from outside keeps the pad lock');
 });
 
 if (failures > 0) {
