@@ -3933,6 +3933,16 @@ await test('a name or folder holding "constructor" classifies instead of throwin
   assert.equal(categorizeSample('BeatConstructor_01.wav'), 'Other');
 });
 
+await test('the ordinal "3rd" is not read as "rd" (ride)', () => {
+  assert.deepEqual(classifySample('Tom 3rd.wav'), { category: 'Perc', kind: 'tom' });
+  assert.equal(categorizeSample('Vox 3rd.wav'), 'Other');
+  assert.equal(categorizeSample('Piano 23rd.wav'), 'Other');
+  assert.equal(categorizeSample('01.wav', '/Pack/3rd Party'), 'Other');
+  assert.equal(categorizeSample('Ride 3rd.wav'), 'Crash');
+  assert.equal(categorizeSample('RD03.wav'), 'Crash');
+  assert.equal(categorizeSample('03RD.wav'), 'Crash', 'a padded index with a ride code is not an ordinal');
+});
+
 if (failures > 0) {
   console.error(`\n${failures} test(s) failed`);
   process.exit(1);
