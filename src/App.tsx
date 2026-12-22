@@ -498,6 +498,13 @@ export default function App() {
   useDialogKeys(isBatchOpen, batchButtonRef, batchDialogRef, () => setIsBatchOpen(false), () => !isExportingRef.current && !generating.current);
   // Registered once per open, so it reaches the newest closeBrowser (and its folders) through a ref.
   const closeBrowserRef = useRef<(pick?: Sample) => void>(() => {});
+  /** The browser's opener while the refill after closing has it disabled, so it could not take focus back. */
+  const refocusAfterRefill = useRef<HTMLButtonElement | null>(null);
+  useEffect(() => {
+    if (isGenerating || !refocusAfterRefill.current) return;
+    if (document.activeElement === document.body) refocusAfterRefill.current.focus();
+    refocusAfterRefill.current = null;
+  }, [isGenerating, kitResult]);
   useDialogKeys(isBrowserOpen, browserOpenerRef, browserDialogRef, () => closeBrowserRef.current());
 
   // The key handler below is registered once, so it reaches the newest randomizeKit and
@@ -981,6 +988,7 @@ export default function App() {
     const remaining = enabledSamples(sourceFolders);
     const survivors = placed.kit.map(sample => (sample && excluded.has(sample.id) ? null : sample));
     const held = heldLayout(placed.kit, placed.layout);
+    refocusAfterRefill.current = browserOpenerRef.current;
     const next: KitResult | null = remaining.length > 0
       ? await runGeneration(report => generateRandomKit(remaining, survivors, freshOptions(kitOptions), held, {
         onProgress: report, avoid: sourceFolders.flatMap(f => f.samples).filter(s => excluded.has(s.id))
