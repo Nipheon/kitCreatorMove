@@ -1013,8 +1013,9 @@ const NON_DRUM_FOLDERS = [
 export function looksNonDrum(category: Category, name: string, directory = ''): boolean {
   if (category !== 'Other') return false;
 
+  // "Drum & Bass" names a genre; its "bass" says nothing about a file.
   const hasWord = (text: string, list: string[], isFile = false) =>
-    tokenize(text, isFile).some(t => list.includes(t));
+    tokenize(text.replace(/drums?[\s_-]*(?:&|and|'?n'?)[\s_-]*bass/gi, ' '), isFile).some(t => list.includes(t));
 
   if (hasWord(name, NON_DRUM_WORDS, true) || hasWord(name, NON_DRUM_NAME_WORDS, true) || nameEndsInNote(name)) return true;
 

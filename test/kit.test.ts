@@ -3952,6 +3952,15 @@ await test('Open/Closed subfolders work when the dropped folder is the hat folde
   assert.equal(categorizeSample('01.wav', '/Kicks/Open'), 'Other');
 });
 
+await test('a "Drum and Bass" folder names a genre, it does not make its files non-drum', () => {
+  for (const folder of ['/Pack/Drum & Bass One Shots', '/Drum and Bass Kit', '/Pack/Drum n Bass', '/Pack/drum_and_bass']) {
+    assert.equal(looksNonDrum('Other', 'x1.wav', folder), false, folder);
+  }
+  assert.equal(looksNonDrum('Other', 'drum and bass 01.wav'), false);
+  assert.equal(looksNonDrum('Other', 'x1.wav', '/Pack/Bass'), true);
+  assert.equal(looksNonDrum('Other', 'x1.wav', '/Pack/Drum and Bass/Vocals'), true);
+});
+
 if (failures > 0) {
   console.error(`\n${failures} test(s) failed`);
   process.exit(1);
