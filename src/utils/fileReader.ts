@@ -452,7 +452,7 @@ function tokenize(name: string, isFile = false): string[] {
   // Only a file name has an extension; a folder called "808.Kicks" keeps its last part.
   return (isFile ? name.replace(/\.[a-z0-9]+$/i, '') : name)
     .replace(/agog[ôó]/gi, 'agogo')         // agogô: the accent would split the word into "agog" + "o"
-    .replace(/(?<![a-z0-9])((?:[1-9]\d*)?3)rd(?![a-z])/gi, '$1') // "3rd" is an ordinal, not "rd" (ride)
+    .replace(/(?<![a-z0-9])((?:[1-9]\d*)?3)rd(?![a-z])/g, '$1') // lower-case "3rd" is an ordinal; "3RD" stays a ride code
     .replace(/([a-z])(\d)/gi, '$1 $2')     // BD01 -> BD 01
     .replace(/(\d)([a-z])/gi, '$1 $2')     // 808bass -> 808 bass
     // BoomSlamAltOpenHat -> Boom Slam Alt Open Hat. Without this the whole name is one

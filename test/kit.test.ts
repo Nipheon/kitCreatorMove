@@ -3941,6 +3941,7 @@ await test('the ordinal "3rd" is not read as "rd" (ride)', () => {
   assert.equal(categorizeSample('Ride 3rd.wav'), 'Crash');
   assert.equal(categorizeSample('RD03.wav'), 'Crash');
   assert.equal(categorizeSample('03RD.wav'), 'Crash', 'a padded index with a ride code is not an ordinal');
+  for (const code of ['3RD.wav', 'Kit 3RD.wav', '808_3RD.wav', '23RD.wav']) assert.equal(categorizeSample(code), 'Crash', code);
 });
 
 await test('Open/Closed subfolders work when the dropped folder is the hat folder itself', () => {
