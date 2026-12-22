@@ -3919,12 +3919,6 @@ await test('placeSample: a sample already on another pad swaps places; an empty 
   }
 });
 
-if (failures > 0) {
-  console.error(`\n${failures} test(s) failed`);
-  process.exit(1);
-}
-console.log('\nall tests passed');
-
 await test('ABC Samba C Hat and O Hat', async () => {
   assert.equal(categorizeSample('ABC_Samba_C_Hat.wav'), 'CHH');
   assert.equal(categorizeSample('ABC_Samba_O_Hat.wav'), 'OHH');
@@ -3932,3 +3926,9 @@ await test('ABC Samba C Hat and O Hat', async () => {
   // assert.equal(categorizeSample('ABC_Samba_CHat.wav'), 'CHH');
   // assert.equal(categorizeSample('ABC_Samba_OHat.wav'), 'OHH');
 });
+
+if (failures > 0) {
+  console.error(`\n${failures} test(s) failed`);
+  process.exit(1);
+}
+console.log('\nall tests passed');
