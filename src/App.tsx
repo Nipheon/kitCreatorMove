@@ -800,6 +800,8 @@ export default function App() {
       setScanning([]);
       // The drop itself hashes nothing; only samples drawn into this kit are read. This
       // supersedes any generation still in flight, which then writes nothing.
+      // A new kit stops a running preview, as Generate does.
+      if (allSamples.length > 0) stopPreview();
       const next = allSamples.length > 0
         ? await runGeneration(report => generateRandomKit(
           allSamples,
