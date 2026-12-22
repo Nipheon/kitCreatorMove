@@ -3982,6 +3982,13 @@ await test('a refill after Exclude does not bring back the same audio under anot
   }
 });
 
+await test('ordinary words that only contain a drum word glued are not read as drums', () => {
+  for (const word of ['Joyride', 'Enclave', 'Fleetwood', 'Eastwood', 'Sidekick', 'Percy']) {
+    assert.equal(categorizeSample(`${word}.wav`), 'Other', word);
+    assert.equal(categorizeSample('01.wav', `/Pack/${word}`), 'Other', `folder ${word}`);
+  }
+});
+
 if (failures > 0) {
   console.error(`\n${failures} test(s) failed`);
   process.exit(1);

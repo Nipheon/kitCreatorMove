@@ -612,7 +612,8 @@ const GLUE_FALSE_FRIENDS = [
   'rider', 'riders', 'bride', 'pride', 'strider', 'cymbalium',
   'hollywood', 'bollywood', 'snapchat', 'percussive',
   'override', 'stride', 'hayride', 'blockbuster', 'roadblock', 'woodstock', 'driftwood', 'wooden',
-  'snapshot', 'clapton', 'trims', 'brims', 'chinatown', 'percent'
+  'snapshot', 'clapton', 'trims', 'brims', 'chinatown', 'percent',
+  'joyride', 'enclave', 'fleetwood', 'eastwood', 'sidekick', 'percy'
 ];
 
 /**
