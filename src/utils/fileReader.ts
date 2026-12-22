@@ -71,10 +71,17 @@ function missingAudio(head: ArrayBuffer, fileSize: number): string | null {
   return head.byteLength >= fileSize ? 'WAV without a data chunk' : null;
 }
 
+/** Whether the first twelve bytes name this container: `RIFF....WAVE`, `FORM....AIFF`. */
+function isContainer(head: ArrayBuffer, outer: string, forms: string[]): boolean {
+  const text = String.fromCharCode(...new Uint8Array(head, 0, Math.min(12, head.byteLength)));
+  return text.startsWith(outer) && forms.includes(text.slice(8));
+}
+
 /**
  * Decides what to do with a WAV. PCM and float pass through as the very same File: they
  * are never re-encoded. MS ADPCM is converted to PCM16; every other format is rejected.
- * A file with no readable `fmt ` chunk is left alone, as before.
+ * A file that is not RIFF/WAVE at all (text, a renamed MP3, empty) is rejected; a WAVE with no readable
+ * `fmt ` chunk is left alone.
  */
 async function prepareWav(file: File, report: DropReport): Promise<File | null> {
   let buffer: ArrayBuffer | null = null;
@@ -86,6 +93,10 @@ async function prepareWav(file: File, report: DropReport): Promise<File | null> 
       const container = UNSUPPORTED_RIFF[String.fromCharCode(...new Uint8Array(head, 0, Math.min(4, head.byteLength)))];
       if (container) {
         report.rejected.push({ name: file.name, reason: container });
+        return null;
+      }
+      if (!isContainer(head, 'RIFF', ['WAVE'])) {
+        report.rejected.push({ name: file.name, reason: 'not a WAV file' });
         return null;
       }
       format = parseFormatFromHead(head, file.size);
@@ -147,6 +158,10 @@ async function prepareAiff(file: File, report: DropReport): Promise<File | null>
   try {
     for (const bytes of HEAD_STEPS) {
       const head = await file.slice(0, bytes).arrayBuffer();
+      if (!isContainer(head, 'FORM', ['AIFF', 'AIFC'])) {
+        report.rejected.push({ name: file.name, reason: 'not an AIFF file' });
+        return null;
+      }
       format = parseAiffFormat(head, file.size);
       if (format !== null || head.byteLength >= file.size) break;
     }
