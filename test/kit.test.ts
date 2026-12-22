@@ -3969,6 +3969,17 @@ await test('a lock follows its sample when a pick swaps two pads', () => {
   assert.deepEqual(swapLocks([false, true, false], kit, 1, c), [false, true, false], 'a sample from outside keeps the pad lock');
 });
 
+await test('a refill after Exclude does not bring back the same audio under another name', async () => {
+  const kicks = ['k1', 'k1 copy', 'k2'].map(n => makeSample(`${n}.wav`, 'Kick'));
+  const excluded = { ...kicks[0], isExcluded: true };
+  const identity = async (s: Sample) => s.name.replace(' copy', '');
+  for (let run = 0; run < 20; run++) {
+    const samples = [excluded, { ...kicks[1] }, { ...kicks[2] }];
+    const result = await generateRandomKit(samples, [], {}, undefined, { identityOf: identity, avoid: [excluded] });
+    assert.ok(!result.kit.some(s => s?.name === 'k1 copy.wav'), `run ${run} put the copy back`);
+  }
+});
+
 if (failures > 0) {
   console.error(`\n${failures} test(s) failed`);
   process.exit(1);

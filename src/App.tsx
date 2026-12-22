@@ -919,7 +919,9 @@ export default function App() {
     const heldLayout = heldLayoutFor();
 
     const next: KitResult | null = remaining.length > 0
-      ? await runGeneration(report => generateRandomKit(remaining, survivors, freshOptions(kitOptions), heldLayout, { onProgress: report }))
+      ? await runGeneration(report => generateRandomKit(remaining, survivors, freshOptions(kitOptions), heldLayout, {
+        onProgress: report, avoid: sourceFolders.flatMap(f => f.samples).filter(s => s.id === sampleId)
+      }))
       : { kit: survivors, layout: chooseLayout(remaining), substituted: [], empty: [], unavailableRoles: [] };
     if (!next) return;
 
@@ -980,7 +982,9 @@ export default function App() {
     const survivors = placed.kit.map(sample => (sample && excluded.has(sample.id) ? null : sample));
     const held = heldLayout(placed.kit, placed.layout);
     const next: KitResult | null = remaining.length > 0
-      ? await runGeneration(report => generateRandomKit(remaining, survivors, freshOptions(kitOptions), held, { onProgress: report }))
+      ? await runGeneration(report => generateRandomKit(remaining, survivors, freshOptions(kitOptions), held, {
+        onProgress: report, avoid: sourceFolders.flatMap(f => f.samples).filter(s => excluded.has(s.id))
+      }))
       : { kit: survivors, layout: chooseLayout(remaining), substituted: [], empty: [], unavailableRoles: [] };
     if (!next) return;
     setLockedPads(locks.map((locked, idx) => (placed.kit[idx] && excluded.has(placed.kit[idx]!.id) ? false : locked)));

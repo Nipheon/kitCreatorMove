@@ -107,6 +107,8 @@ export interface DrawHooks {
   identityOf?: IdentityFn;
   /** Called with (pads decided, pads to fill); the last call has checked === total. */
   onProgress?: (checked: number, total: number) => void;
+  /** Full generate only: samples whose audio must not come back under another name (just excluded). */
+  avoid?: readonly Sample[];
   /** Single-pad reroll only: which pads are locked, so a closed-hat reroll never overwrites a locked open pad. */
   lockedPads?: readonly boolean[];
 }
@@ -446,7 +448,7 @@ export async function generateRandomKit(
   lockedSamples: (Sample | null)[] = [],
   options: KitOptions = {},
   heldLayout?: PadLayout,
-  { identityOf: identity = identityOf, onProgress }: DrawHooks = {}
+  { identityOf: identity = identityOf, onProgress, avoid = [] }: DrawHooks = {}
 ): Promise<KitResult> {
   // Filtered before choosing the layout too: a folder of hat loops must not decide
   // which layout the kit uses.
@@ -474,6 +476,7 @@ export async function generateRandomKit(
     if (used.has(id)) lockedDuplicates.push(i);
     used.add(id);
   }
+  for (const s of avoid) used.add(await identity(s));
 
   usable.forEach(s => {
     if (!lockedIds.has(s.id)) pools[poolCategoryFor(s)].push(s);
