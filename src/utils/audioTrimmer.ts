@@ -124,7 +124,8 @@ export function encodeWav(channels: Float32Array[], sampleRate: number, bitsPerS
   const blockAlign = numChannels * bytesPerSample;
   const dataSize = frames * blockAlign;
 
-  const buffer = new ArrayBuffer(44 + dataSize);
+  const pad = dataSize % 2; // RIFF chunks are word-aligned; the data size stays the real length
+  const buffer = new ArrayBuffer(44 + dataSize + pad);
   const view = new DataView(buffer);
 
   const writeFourCC = (offset: number, text: string) => {
@@ -132,7 +133,7 @@ export function encodeWav(channels: Float32Array[], sampleRate: number, bitsPerS
   };
 
   writeFourCC(0, 'RIFF');
-  view.setUint32(4, 36 + dataSize, true);
+  view.setUint32(4, 36 + dataSize + pad, true);
   writeFourCC(8, 'WAVE');
   writeFourCC(12, 'fmt ');
   view.setUint32(16, 16, true);            // fmt chunk size

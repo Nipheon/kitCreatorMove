@@ -108,10 +108,11 @@ export function aiffToWav(buffer: ArrayBuffer): Blob | null {
   if (frames <= 0) return null;
 
   const dataSize = frames * frameBytes;
-  const out = new ArrayBuffer(44 + dataSize);
+  const pad = dataSize % 2; // RIFF chunks are word-aligned
+  const out = new ArrayBuffer(44 + dataSize + pad);
   const view = new DataView(out);
   const four = (o: number, t: string) => { for (let i = 0; i < 4; i++) view.setUint8(o + i, t.charCodeAt(i)); };
-  four(0, 'RIFF'); view.setUint32(4, 36 + dataSize, true); four(8, 'WAVE');
+  four(0, 'RIFF'); view.setUint32(4, 36 + dataSize + pad, true); four(8, 'WAVE');
   four(12, 'fmt '); view.setUint32(16, 16, true);
   view.setUint16(20, 1, true); view.setUint16(22, ch, true); view.setUint32(24, rate, true);
   view.setUint32(28, rate * frameBytes, true); view.setUint16(32, frameBytes, true); view.setUint16(34, width * 8, true);

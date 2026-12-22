@@ -1090,6 +1090,18 @@ await test('stored settings round-trip, and bad or unavailable storage falls bac
   saveBatchSize(5, null);
 });
 
+await test('odd-length data chunks get the RIFF pad byte', async () => {
+  for (const blob of [
+    encodeWav([new Float32Array(5).fill(0.5)], 44100, 24),
+    aiffToWav(asBuffer(aiffFile({ bits: 8, sound: [1, 2, 3] })))!
+  ]) {
+    const view = new DataView(await blob.arrayBuffer());
+    assert.equal(view.byteLength % 2, 0, 'file length is even');
+    assert.equal(view.getUint32(4, true), view.byteLength - 8, 'RIFF size covers the pad');
+    assert.equal(view.getUint32(40, true) % 2, 1, 'data size stays the real length');
+  }
+});
+
 if (failures > 0) {
   console.error(`\n${failures} test(s) failed`);
   process.exit(1);
