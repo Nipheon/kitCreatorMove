@@ -1319,7 +1319,8 @@ export default function App() {
                     <button
                       type='button'
                       onClick={(e) => openBrowser(e.currentTarget)}
-                      disabled={samples.length === 0}
+                      // A generation in flight writes back the folder list it started with, undoing a disable.
+                      disabled={samples.length === 0 || isGenerating}
                       className='text-text-subtle hover:text-text-bright transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed'
                       title='Browse samples and disable the ones you do not want in kits'
                       aria-label='Edit usable samples'
