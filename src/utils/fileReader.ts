@@ -71,10 +71,17 @@ function missingAudio(head: ArrayBuffer, fileSize: number): string | null {
   return head.byteLength >= fileSize ? 'WAV without a data chunk' : null;
 }
 
+/** Whether the first twelve bytes name this container: `RIFF....WAVE`, `FORM....AIFF`. */
+function isContainer(head: ArrayBuffer, outer: string, forms: string[]): boolean {
+  const text = String.fromCharCode(...new Uint8Array(head, 0, Math.min(12, head.byteLength)));
+  return text.startsWith(outer) && forms.includes(text.slice(8));
+}
+
 /**
  * Decides what to do with a WAV. PCM and float pass through as the very same File: they
  * are never re-encoded. MS ADPCM is converted to PCM16; every other format is rejected.
- * A file with no readable `fmt ` chunk is left alone, as before.
+ * A file that is not RIFF/WAVE at all (text, a renamed MP3, empty) is rejected; a WAVE with no readable
+ * `fmt ` chunk is left alone.
  */
 async function prepareWav(file: File, report: DropReport): Promise<File | null> {
   let buffer: ArrayBuffer | null = null;
@@ -86,6 +93,10 @@ async function prepareWav(file: File, report: DropReport): Promise<File | null> 
       const container = UNSUPPORTED_RIFF[String.fromCharCode(...new Uint8Array(head, 0, Math.min(4, head.byteLength)))];
       if (container) {
         report.rejected.push({ name: file.name, reason: container });
+        return null;
+      }
+      if (!isContainer(head, 'RIFF', ['WAVE'])) {
+        report.rejected.push({ name: file.name, reason: 'not a WAV file' });
         return null;
       }
       format = parseFormatFromHead(head, file.size);
@@ -147,10 +158,15 @@ async function prepareAiff(file: File, report: DropReport): Promise<File | null>
   try {
     for (const bytes of HEAD_STEPS) {
       const head = await file.slice(0, bytes).arrayBuffer();
+      if (!isContainer(head, 'FORM', ['AIFF', 'AIFC'])) {
+        report.rejected.push({ name: file.name, reason: 'not an AIFF file' });
+        return null;
+      }
       format = parseAiffFormat(head, file.size);
       if (format !== null || head.byteLength >= file.size) break;
     }
-    if (format === null && file.size > HEAD_STEPS[HEAD_STEPS.length - 1]) {
+    // Also when the head held `COMM` but no `SSND`: the sound may start further in.
+    if (format === null ? file.size > HEAD_STEPS[HEAD_STEPS.length - 1] : !format.sound) {
       format = parseAiffFormat(await file.arrayBuffer());
     }
   } catch (err) {
@@ -158,7 +174,7 @@ async function prepareAiff(file: File, report: DropReport): Promise<File | null>
     return file;
   }
   if (format === null) return file;
-  const reason = aiffRejection(format);
+  const reason = aiffRejection(format) ?? (format.sound ? null : 'AIFF with no sound');
   if (reason) {
     report.rejected.push({ name: file.name, reason });
     return null;
@@ -451,6 +467,7 @@ function tokenize(name: string, isFile = false): string[] {
   // Only a file name has an extension; a folder called "808.Kicks" keeps its last part.
   return (isFile ? name.replace(/\.[a-z0-9]+$/i, '') : name)
     .replace(/agog[ôó]/gi, 'agogo')         // agogô: the accent would split the word into "agog" + "o"
+    .replace(/(?<![a-z0-9])((?:[1-9]\d*)?3)rd(?![a-z])/g, '$1') // lower-case "3rd" is an ordinal; "3RD" stays a ride code
     .replace(/([a-z])(\d)/gi, '$1 $2')     // BD01 -> BD 01
     .replace(/(\d)([a-z])/gi, '$1 $2')     // 808bass -> 808 bass
     // BoomSlamAltOpenHat -> Boom Slam Alt Open Hat. Without this the whole name is one
@@ -595,7 +612,8 @@ const GLUE_FALSE_FRIENDS = [
   'rider', 'riders', 'bride', 'pride', 'strider', 'cymbalium',
   'hollywood', 'bollywood', 'snapchat', 'percussive',
   'override', 'stride', 'hayride', 'blockbuster', 'roadblock', 'woodstock', 'driftwood', 'wooden',
-  'snapshot', 'clapton', 'trims', 'brims', 'chinatown', 'percent'
+  'snapshot', 'clapton', 'trims', 'brims', 'chinatown', 'percent',
+  'joyride', 'enclave', 'fleetwood', 'eastwood', 'sidekick', 'percy'
 ];
 
 /**
@@ -759,7 +777,7 @@ function classifyKind(text: string, isFile = false, folderBlocksWeak = false): C
   // Hats: identify the family first, then narrow only on an explicit qualifier.
   // A token beginning "hh" is a hi-hat: packs write HHCD0 / HHOD0 with the level
   // code glued on, which no whole-token or four-character rule would catch.
-  const gluedQualifier = tokens.map(t => GLUED_HAT_QUALIFIERS[t]).find(Boolean);
+  const gluedQualifier = tokens.map(t => (Object.hasOwn(GLUED_HAT_QUALIFIERS, t) ? GLUED_HAT_QUALIFIERS[t] : undefined)).find(Boolean);
   if (gluedQualifier) return withDefault(gluedQualifier);
 
   const isHat = has(HAT) || /\bhi hat\b/.test(joined) || tokens.some(t => t.startsWith('hh'));
@@ -1012,8 +1030,9 @@ const NON_DRUM_FOLDERS = [
 export function looksNonDrum(category: Category, name: string, directory = ''): boolean {
   if (category !== 'Other') return false;
 
+  // "Drum & Bass" names a genre; its "bass" says nothing about a file.
   const hasWord = (text: string, list: string[], isFile = false) =>
-    tokenize(text, isFile).some(t => list.includes(t));
+    tokenize(text.replace(/drums?[\s_-]*(?:&|and|'?n'?)[\s_-]*bass/gi, ' '), isFile).some(t => list.includes(t));
 
   if (hasWord(name, NON_DRUM_WORDS, true) || hasWord(name, NON_DRUM_NAME_WORDS, true) || nameEndsInNote(name)) return true;
 
@@ -1136,8 +1155,10 @@ export function classifySample(name: string, directory = ''): Classified {
    */
   if (fromName?.category === 'Hat') {
     const folders = folderCandidates(directory);
+    // `folders` is a prefix of this: the hat folder may also be the outermost one, which `folders` leaves out.
+    const path = directory.split('/').filter(Boolean).reverse();
     for (let i = 0; i < folders.length; i++) {
-      const fromFolder = classify(folders[i]) ?? bareHatQualifier(folders[i], folders.filter((_, j) => j !== i));
+      const fromFolder = classify(folders[i]) ?? bareHatQualifier(folders[i], path.filter((_, j) => j !== i));
       if (fromFolder === 'CHH' || fromFolder === 'OHH') return withDefault(fromFolder);
     }
   }
@@ -1174,12 +1195,16 @@ export function classifySample(name: string, directory = ''): Classified {
     if (fromFolder && !(nameWeakDropped && WEAK_KINDS.includes(fromFolder.kind))) {
       // `Hats/Open/01.wav`: a generic hat folder is sharpened by a bare Open or Closed folder below it.
       if (fromFolder.category === 'Hat') {
-        const qualifier = folders.slice(0, i).map(f => bareHatQualifier(f, [folders[i]])).find(Boolean);
+        const qualifier = folders.filter((_, j) => j !== i).map(f => bareHatQualifier(f, [folders[i]])).find(Boolean);
         if (qualifier) return withDefault(qualifier);
       }
       return fromFolder;
     }
   }
+  // `Hats/Open/` dropped as a whole: the hat folder is the outermost one, which the loop above skips.
+  const root = directory.split('/').filter(Boolean)[0];
+  const rootQualifier = root ? folders.map(f => bareHatQualifier(f, [root])).find(Boolean) : null;
+  if (rootQualifier) return withDefault(rootQualifier);
   const nameTokens = tokenize(name, true);
   const weak = FALLBACK_WORDS.find(([words]) => nameTokens.some(t => words.includes(t)));
   if (weak && !looksNonDrum('Other', name, directory) && !looksLikeLoop(name, directory, 'Other')) return { category: weak[1], kind: weak[2] };

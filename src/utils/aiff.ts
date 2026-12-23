@@ -1,9 +1,9 @@
 /**
- * AIFF / AIFF-C: reading the `COMM` chunk at import, and an audition-only conversion to WAV.
+ * AIFF / AIFF-C: reading the `COMM` chunk at import, and the conversion to WAV used by audition and export.
  *
  * Chromium and Firefox cannot decode AIFF in an `<audio>` element (`canPlayType('audio/aiff')` is
- * `''`), so a pad holding one would be silent. `aiffToWav` builds a WAV for the preview only;
- * the export still writes the original file's bytes.
+ * `''`), so a pad holding one would be silent. `aiffToWav` builds a WAV for the preview, and the
+ * export writes the same conversion (the Move gets a `.wav`), so a change here changes exported audio.
  */
 
 export interface AiffFormat {
@@ -88,11 +88,15 @@ export function aiffRejection(format: AiffFormat): string | null {
   if (format.numChannels < 1 || format.bitsPerSample < 1 || format.bitsPerSample > 32 || !(format.sampleRate > 0)) {
     return 'AIFF with an invalid COMM chunk';
   }
+  const rate = Math.round(format.sampleRate);
+  if (format.numChannels > 8 || rate < 1 || rate > 4_000_000) return 'AIFF with a channel count or sample rate that cannot be converted';
+  const frameBytes = format.numChannels * Math.ceil(format.bitsPerSample / 8);
+  if (format.sampleFrames === 0 || (format.sound && format.sound.size < frameBytes)) return 'AIFF with no sound';
   return null;
 }
 
 /**
- * A PCM WAV with the same sound, for audition only. Returns null when the file cannot be
+ * A PCM WAV with the same sound, for audition and export. Returns null when the file cannot be
  * converted (not PCM, no sound data, an odd layout), so the caller can give up quickly.
  */
 export function aiffToWav(buffer: ArrayBuffer): Blob | null {
@@ -101,17 +105,17 @@ export function aiffToWav(buffer: ArrayBuffer): Blob | null {
   const { numChannels: ch, bitsPerSample: bits } = format;
   const rate = Math.round(format.sampleRate);
   const width = Math.ceil(bits / 8);
-  if (ch > 8 || rate < 1 || rate > 4_000_000) return null;
 
   const frameBytes = ch * width;
   const frames = Math.min(format.sampleFrames, Math.floor(Math.min(format.sound.size, buffer.byteLength - format.sound.offset) / frameBytes));
   if (frames <= 0) return null;
 
   const dataSize = frames * frameBytes;
-  const out = new ArrayBuffer(44 + dataSize);
+  const pad = dataSize % 2; // RIFF chunks are word-aligned
+  const out = new ArrayBuffer(44 + dataSize + pad);
   const view = new DataView(out);
   const four = (o: number, t: string) => { for (let i = 0; i < 4; i++) view.setUint8(o + i, t.charCodeAt(i)); };
-  four(0, 'RIFF'); view.setUint32(4, 36 + dataSize, true); four(8, 'WAVE');
+  four(0, 'RIFF'); view.setUint32(4, 36 + dataSize + pad, true); four(8, 'WAVE');
   four(12, 'fmt '); view.setUint32(16, 16, true);
   view.setUint16(20, 1, true); view.setUint16(22, ch, true); view.setUint32(24, rate, true);
   view.setUint32(28, rate * frameBytes, true); view.setUint16(32, frameBytes, true); view.setUint16(34, width * 8, true);

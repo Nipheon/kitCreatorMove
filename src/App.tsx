@@ -19,7 +19,7 @@ import { isLooseGroupName, mergeScannedFolders, skippedFoldersNotice, uniqueLoos
 import { planRemove, planToggle } from './utils/folderGroups';
 import { expandCollections } from './utils/packSplit';
 import { recordKit, uniqueKitCount } from './utils/freshness';
-import { emptyKit, emptyPadsNotice, generateRandomKit, isUsableSample, KindCount, kindCountsByRow, KitOptions, KitResult, placeSample, rerollSinglePad } from './utils/kitGenerator';
+import { emptyKit, emptyPadsNotice, generateRandomKit, isUsableSample, KindCount, kindCountsByRow, KitOptions, KitResult, placeSample, rerollSinglePad, swapLocks } from './utils/kitGenerator';
 import { SampleKind } from './utils/kinds';
 import { BATCH_MAX, BATCH_MIN, loadBatchSize, loadQuickPreview, saveBatchSize, saveQuickPreview } from './utils/storedSettings';
 import { PROGRESS_DELAY_MS, shouldShowProgress } from './utils/progressVisibility';
@@ -175,6 +175,7 @@ export default function App() {
   const [isHelpOpen, setIsHelpOpen] = useState(false);
   const helpButtonRef = useRef<HTMLButtonElement>(null);
   const helpDialogRef = useRef<HTMLDivElement>(null);
+  const helpBodyRef = useRef<HTMLDivElement>(null);
   const [isBrowserOpen, setIsBrowserOpen] = useState(false);
   const browserOpenerRef = useRef<HTMLButtonElement | null>(null);
   /** The pad the browser was opened for, or null when it was opened from Usable Samples. */
@@ -495,9 +496,20 @@ export default function App() {
   const isExportingRef = useRef(false);
   isExportingRef.current = isExporting;
   useDialogKeys(isHelpOpen, helpButtonRef, helpDialogRef, () => setIsHelpOpen(false));
+  // Declared after the hook above, which focuses the dialog itself: the arrow and page keys scroll only the focused body.
+  useEffect(() => {
+    if (isHelpOpen) helpBodyRef.current?.focus();
+  }, [isHelpOpen]);
   useDialogKeys(isBatchOpen, batchButtonRef, batchDialogRef, () => setIsBatchOpen(false), () => !isExportingRef.current && !generating.current);
   // Registered once per open, so it reaches the newest closeBrowser (and its folders) through a ref.
   const closeBrowserRef = useRef<(pick?: Sample) => void>(() => {});
+  /** The browser's opener while the refill after closing has it disabled, so it could not take focus back. */
+  const refocusAfterRefill = useRef<HTMLButtonElement | null>(null);
+  useEffect(() => {
+    if (isGenerating || !refocusAfterRefill.current) return;
+    if (document.activeElement === document.body) refocusAfterRefill.current.focus();
+    refocusAfterRefill.current = null;
+  }, [isGenerating, kitResult]);
   useDialogKeys(isBrowserOpen, browserOpenerRef, browserDialogRef, () => closeBrowserRef.current());
 
   // The key handler below is registered once, so it reaches the newest randomizeKit and
@@ -793,6 +805,8 @@ export default function App() {
       setScanning([]);
       // The drop itself hashes nothing; only samples drawn into this kit are read. This
       // supersedes any generation still in flight, which then writes nothing.
+      // A new kit stops a running preview, as Generate does.
+      if (allSamples.length > 0) stopPreview();
       const next = allSamples.length > 0
         ? await runGeneration(report => generateRandomKit(
           allSamples,
@@ -919,7 +933,9 @@ export default function App() {
     const heldLayout = heldLayoutFor();
 
     const next: KitResult | null = remaining.length > 0
-      ? await runGeneration(report => generateRandomKit(remaining, survivors, freshOptions(kitOptions), heldLayout, { onProgress: report }))
+      ? await runGeneration(report => generateRandomKit(remaining, survivors, freshOptions(kitOptions), heldLayout, {
+        onProgress: report, avoid: sourceFolders.flatMap(f => f.samples).filter(s => s.id === sampleId)
+      }))
       : { kit: survivors, layout: chooseLayout(remaining), substituted: [], empty: [], unavailableRoles: [] };
     if (!next) return;
 
@@ -964,6 +980,7 @@ export default function App() {
   const closeBrowser = async (pick?: Sample) => {
     if (generating.current) return;
     const placed = pick && browserPad !== null ? placeSample(kitResult, samples, browserPad, pick, kitOptions) : kitResult;
+    const locks = pick && browserPad !== null ? swapLocks(lockedPads, kitResult.kit, browserPad, pick) : lockedPads;
     const excluded = new Set(
       sourceFolders.flatMap(f => f.samples).filter(s => s.isExcluded && disabledThisSession.current.has(s.id)).map(s => s.id)
     );
@@ -972,17 +989,20 @@ export default function App() {
     setIsBrowserOpen(false);
     setBrowserPad(null);
     if (!stale) {
-      if (placed !== kitResult) setKitResult(placed);
+      if (placed !== kitResult) { setLockedPads(locks); setKitResult(placed); }
       return;
     }
     const remaining = enabledSamples(sourceFolders);
     const survivors = placed.kit.map(sample => (sample && excluded.has(sample.id) ? null : sample));
     const held = heldLayout(placed.kit, placed.layout);
+    refocusAfterRefill.current = browserOpenerRef.current;
     const next: KitResult | null = remaining.length > 0
-      ? await runGeneration(report => generateRandomKit(remaining, survivors, freshOptions(kitOptions), held, { onProgress: report }))
+      ? await runGeneration(report => generateRandomKit(remaining, survivors, freshOptions(kitOptions), held, {
+        onProgress: report, avoid: placed.kit.filter((s): s is Sample => s !== null && excluded.has(s.id))
+      }))
       : { kit: survivors, layout: chooseLayout(remaining), substituted: [], empty: [], unavailableRoles: [] };
     if (!next) return;
-    setLockedPads(prev => prev.map((locked, idx) => (placed.kit[idx] && excluded.has(placed.kit[idx]!.id) ? false : locked)));
+    setLockedPads(locks.map((locked, idx) => (placed.kit[idx] && excluded.has(placed.kit[idx]!.id) ? false : locked)));
     setKitResult(next);
   };
   closeBrowserRef.current = closeBrowser;
@@ -1314,7 +1334,8 @@ export default function App() {
                     <button
                       type='button'
                       onClick={(e) => openBrowser(e.currentTarget)}
-                      disabled={samples.length === 0}
+                      /* A generation in flight writes back the folder list it started with, undoing a disable. */
+                      disabled={samples.length === 0 || isGenerating}
                       className='text-text-subtle hover:text-text-bright transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed'
                       title='Browse samples and disable the ones you do not want in kits'
                       aria-label='Edit usable samples'
@@ -1592,7 +1613,7 @@ export default function App() {
               </label>
               <p className='text-sm leading-snug text-text-subtle'>
                 Cuts anything below -60 dBFS from each end. Applied on export only — pads
-                always audition the original file.
+                always play the untrimmed sound.
               </p>
             </div>
 
@@ -1736,7 +1757,7 @@ export default function App() {
                   {batchCount > 1
                     ? `Downloads the kit on screen, then ${batchCount - 1} new random kit${batchCount - 1 !== 1 ? 's' : ''}. Locked pads stay the same in all.`
                     : 'Downloads only the kit on screen.'}
-                  {fittingKits < batchSize && ` Your samples fill ${fittingKits} kit${fittingKits !== 1 ? 's' : ''} before they have to repeat, so no more are made.`}
+                  {fittingKits < batchSize && ` Your samples fill ${fittingKits} kit${fittingKits !== 1 ? 's' : ''} before every category has to repeat, so no more are made.`}
                 </p>
               </div>
               <fieldset className='space-y-2' disabled={isExporting}>
@@ -1763,7 +1784,8 @@ export default function App() {
               })()}
               <button
                 onClick={async () => { await exportKit(batchCount, batchAsZip); setIsBatchOpen(false); }}
-                disabled={isEmpty || isExporting || isGenerating}
+                /* A drop still scanning ends in a new generation, which would cancel the batch without a word. */
+                disabled={isEmpty || isExporting || isGenerating || isLoading}
                 className='w-full py-3.5 bg-surface-solid text-text-inverse font-bold uppercase text-sm tracking-[0.2em] rounded flex items-center justify-center gap-2 hover:bg-surface-solid-hover transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer'
               >
                 {(isExporting || isGenerating) && <Loader2 className='w-4 h-4 animate-spin' />}
@@ -1801,7 +1823,7 @@ export default function App() {
             </div>
 
             {/* Modal Content Body */}
-            <div className='p-6 sm:p-8 overflow-y-auto space-y-7 text-sm sm:text-base text-text-lighter leading-relaxed'>
+            <div ref={helpBodyRef} tabIndex={0} className='p-6 sm:p-8 overflow-y-auto space-y-7 text-sm sm:text-base text-text-lighter leading-relaxed outline-none'>
               <div className='text-xs font-bold uppercase tracking-[0.25em] text-text-subtle border-b border-border-dark pb-1.5'>Using the app</div>
 
               <section className='space-y-2.5'>
@@ -1816,7 +1838,7 @@ export default function App() {
                 <ul className='list-disc pl-6 space-y-2 text-text-light'>
                   <li><strong className='text-text-bright'>Drag & Drop:</strong> Drag any sample folder directly onto the app window.</li>
                   <li><strong className='text-text-bright'>Pick folders / Pick files:</strong> No drag and drop, for instance on a phone? Use the buttons above the folder list. Pick folders opens your system's folder picker and loads the folder you choose, with its subfolders, exactly like a drop. If your browser only lets you pick files, use Pick files: loose files are grouped into a Dropped Files folder (a later pick or drop of other loose files becomes Dropped Files 2).</li>
-                  <li><strong className='text-text-bright'>Supported Formats:</strong> Accepts uncompressed <code className='text-text-bright font-mono text-sm bg-surface-code px-1.5 py-0.5 rounded'>.wav</code> and <code className='text-text-bright font-mono text-sm bg-surface-code px-1.5 py-0.5 rounded'>.aiff</code> audio files.</li>
+                  <li><strong className='text-text-bright'>Supported Formats:</strong> Accepts uncompressed <code className='text-text-bright font-mono text-sm bg-surface-code px-1.5 py-0.5 rounded'>.wav</code> and <code className='text-text-bright font-mono text-sm bg-surface-code px-1.5 py-0.5 rounded'>.aiff</code> audio files. A file whose content is not what its name says (a renamed MP3, an empty file) is left out.</li>
                   <li><strong className='text-text-bright'>Duplicate Protection:</strong> A folder whose name is already in your list is skipped, even if it comes from a different pack, and a notice names what was skipped.</li>
                   <li><strong className='text-text-bright'>Collections:</strong> A folder that holds several separate packs (Kit 1, Kit 2, ...) is listed as a parent with its sub-packs underneath. Tick the parent to use all of them, or tick only the sub-packs you want to mix. The parent's eye looks half-filled when only some are on; clicking it then turns all on. The cross on the parent removes the whole collection, on a sub-pack just that one. A folder made of Kicks, Snares, FX and similar folders is one pack and is not split.</li>
                   <li><strong className='text-text-bright'>Sample Browser:</strong> The pencil next to Usable Samples opens every loaded sample by type and kind, hat pairs first. Click a sample or use the cursor keys to hear it, Space plays it again, and X (or the small ban icon) leaves it out of kit generation; press X again to bring it back. Close the browser (Esc) and any pad holding a sample you disabled gets a new one.</li>
@@ -1837,7 +1859,8 @@ export default function App() {
                     </div>
                   </li>
                   <li><strong className='text-text-bright'>Space:</strong> Generates a new kit from anywhere on the page, except while you are typing in a field, another button or link has focus (Space then activates it) or the manual is open.</li>
-                  <li><strong className='text-text-bright'>Split Bottom Bar:</strong> Click the left side (<code className='text-accent-yellow font-mono'>Lock</code>) to hold a sample across re-rolls. Click the right side (<code className='text-accent-yellow font-mono'>Refresh</code>) to randomize only that single pad.</li>
+                  <li><strong className='text-text-bright'>Bottom Bar:</strong> Three buttons on each pad. <code className='text-accent-yellow font-mono'>Edit</code> opens the sample browser to choose this pad's sample, <code className='text-accent-yellow font-mono'>Shuffle</code> picks another sample for this pad (a closed hat brings its open partner to the pad beside it), <code className='text-accent-yellow font-mono'>Lock</code> holds the sample across re-rolls.</li>
+                  <li><strong className='text-text-bright'>Choosing a Sample:</strong> In the browser opened from a pad, cursor keys move and play, and <code className='text-accent-yellow font-mono'>Enter</code> or a double-click puts the sample on the pad. A sample that is already on another pad swaps places with this one, and a lock moves with its sample. <code className='text-accent-yellow font-mono'>X</code> leaves a sample out of every kit or brings it back.</li>
                   <li><strong className='text-text-bright'>Exclude Sample:</strong> Click the ban icon in the sample name row to exclude a sample from future kit rolls.</li>
                   <li><strong className='text-text-bright'>Preview Kit:</strong> Plays every pad in order, 750ms apart (350ms with the Quick switch, which also cuts each pad off at the next), so you can hear the whole kit without clicking sixteen times. Clicking anywhere, pressing any key, or hitting the button again stops it.</li>
                   <li><strong className='text-text-bright'>Auto:</strong> Ticking this runs that preview automatically after each Generate Random Kit, so rolling through kits is a listening job rather than a clicking one.</li>
@@ -1853,8 +1876,8 @@ export default function App() {
                   <li><strong className='text-text-bright'>When Filters Apply:</strong> Skip Loops and Skip Non-Drums change what the <em>next</em> kit is built from. The counts above them update straight away, but the kit on screen is left alone — nothing is taken off a pad you are listening to. Hit Generate to apply them.</li>
                   <li><strong className='text-text-bright'>Disable a Type:</strong> Each row of the Breakdown by Type card has an eye icon. Switching a type off leaves every sample of it out of generation, exactly like disabling a source folder, and the grid drops that column. Closed hats take generic hats with them, and percussion takes crashes.</li>
                   <li><strong className='text-text-bright'>Disable a Kind:</strong> Kick, snare, clap and percussion rows open a list of the finer sound types the library holds (toms, shakers, bells, chimes, rimshots, rides and so on), each with its own eye icon, so "no toms" is one click. The lists stay closed until you open them. Switching a kind off regenerates the unlocked pads straight away; locked pads keep their sample.</li>
-                  <li><strong className='text-text-bright'>Trim Silence:</strong> Tick box above the download buttons, on by default. Turn it off to keep every sample's audio exactly as it is. <strong>It only happens on export</strong> — the pads always play your original files untouched, so what you hear while building a kit is the untrimmed sample and nothing on disk is ever modified. What it does to the audio is in section 6.</li>
-                  <li><strong className='text-text-bright'>Download Kit / Batch Download:</strong> Download Kit saves the kit on screen. Batch Download opens a dialog where you pick up to 10 kits: the kit on screen plus new randomized ones. You get fewer if your samples run out: it stops at the number of kits they fill before any sample has to repeat. By default each kit downloads as its own <code className='text-text-bright font-mono text-sm bg-surface-code px-1.5 py-0.5 rounded'>.ablpresetbundle</code> file, one after another; your browser may ask once to allow multiple downloads, so choose Allow. Choose One zip to get a single zip archive instead.</li>
+                  <li><strong className='text-text-bright'>Trim Silence:</strong> Tick box above the download buttons, on by default. Turn it off to keep every sample's audio exactly as it is. <strong>It only happens on export</strong> — the pads always play the untrimmed sound (AIFF files through a WAV copy made in the page), and nothing on disk is ever modified. What it does to the audio is in section 6.</li>
+                  <li><strong className='text-text-bright'>Download Kit / Batch Download:</strong> Download Kit saves the kit on screen. Batch Download opens a dialog where you pick up to 10 kits: the kit on screen plus new randomized ones. You get fewer if your samples run out: it stops at the number of kits they fill before every category has to repeat (see section 5). By default each kit downloads as its own <code className='text-text-bright font-mono text-sm bg-surface-code px-1.5 py-0.5 rounded'>.ablpresetbundle</code> file, one after another; your browser may ask once to allow multiple downloads, so choose Allow. Choose One zip to get a single zip archive instead.</li>
                   <li><strong className='text-text-bright'>Device Transfer:</strong> Each exported <code className='text-text-bright font-mono text-sm bg-surface-code px-1.5 py-0.5 rounded'>.ablpresetbundle</code> is a single file, not a folder: upload it to your Ableton Move. If you chose One zip, unzip it first.</li>
                 </ul>
               </section>
@@ -1869,7 +1892,7 @@ export default function App() {
                   <li><strong className='text-text-bright'>Choke Groups:</strong> When a kit has both closed and open hats, all its hats cut each other (Choke 1). Crashes and rides never choke.</li>
                   <li><strong className='text-text-bright'>When a Pool Runs Dry:</strong> A pad whose own category is exhausted takes the nearest sound rather than the next one down some list. Snares and claps cover for each other, the two hats cover for each other, percussion and other cover for each other, and a kick is the last resort for every role but its own. An open-hat pad reaches for closed hats first.</li>
                   <li><strong className='text-text-bright'>Percussion &amp; Other:</strong> These keep separate columns and separate rows, but a pad asking for either draws from both, weighted by how much of each is left — so a library heavy on unclassified samples still fills its percussion pads.</li>
-                  <li><strong className='text-text-bright'>Fresh Samples First:</strong> Each new kit draws samples that earlier kits on this page have not used before it reuses one, per category. With 12 kicks and 4 kick pads, three kits in a row have different kicks and the fourth starts over. The page forgets this when you close it. Batch Download stops at the number of kits that fit before every category has to repeat (set by the category with the most samples), so a category with fewer samples reuses some in the later kits of the batch.</li>
+                  <li><strong className='text-text-bright'>Fresh Samples First:</strong> Each new kit draws samples that earlier kits on this page have not used before it reuses one, per category. With 12 kicks and 4 kick pads, three kits in a row have different kicks and the fourth starts over. The page forgets this when you close it. Batch Download stops at the number of kits that fit before every category has to repeat (set by the category that can fill the most kits), so a category with fewer samples reuses some in the later kits of the batch.</li>
                   <li><strong className='text-text-bright'>Variety:</strong> Percussion and crash pads hold at most two of the same kind (two shakers, not five) while other kinds are available. It is a preference only: a library with nothing else still fills every pad.</li>
                   <li><strong className='text-text-bright'>Hat Pairs:</strong> When a closed hat and an open hat share a name apart from the hat words and numbers (<code>BlockPatrol-Hat</code> and <code>BlockPatrol-HatOpn</code>), a closed hat drawn onto a pad puts its open partner on the open-hat pad directly to its right. Closed hats are still drawn at random, and a locked open-hat pad is left alone. A partner already used in an earlier kit is skipped, so no open hat plays twice while others are unheard. Shared prefixes such as <code>DJP_</code> on many files do not count as pairs.</li>
                 </ul>
@@ -1878,7 +1901,7 @@ export default function App() {
               <section className='space-y-2.5'>
                 <h3 className='text-sm sm:text-base font-bold uppercase tracking-wider text-accent-yellow'>6. How Samples Are Sorted & Filtered</h3>
                 <ul className='list-disc pl-6 space-y-2 text-text-light'>
-                  <li><strong className='text-text-bright'>Skip Loops:</strong> Leaves out files whose name or folder marks them as a loop — "loop", a bar count, or a tempo like 128bpm. A file that says "break" or "breakbeat" in its own name also counts, but only if it could not be categorised — a snare called "Break Snare" is still a snare, and a pack named "Breaks Vol 2" keeps all of its one-shots.</li>
+                  <li><strong className='text-text-bright'>Skip Loops:</strong> Leaves out files marked as loops: "loop" in the file or folder name, or a bar count or a tempo like 128bpm in the file name. A file that says "break" or "breakbeat" in its own name also counts, but only if it could not be categorised — a snare called "Break Snare" is still a snare, and a pack named "Breaks Vol 2" keeps all of its one-shots.</li>
                   <li><strong className='text-text-bright'>Skip Non-Drums:</strong> Leaves out uncategorised files that look like effects, vocals, scratches or melodic material, and anything sitting in an Extras, Imported or Misc folder. Only ever applies to files the app could not categorise, so a sample called "Bass Kick" is unaffected.</li>
                   <li><strong className='text-text-bright'>Trim Silence:</strong> Trims leading and trailing silence (&lt; -60 dBFS) and re-encodes at the original sample rate and bit depth. Whether trimming is on or off, WAV metadata chunks (tags, loop points, embedded notes) are removed on export, since the Move cannot use them.</li>
                 </ul>

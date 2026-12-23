@@ -187,10 +187,17 @@ export const Pad: React.FC<PadProps> = ({
         new CustomEvent<ChokeDetail>('choke', { detail: { group: chokeGroup, sourceIndex: index } })
       );
     }
-    // An AIFF pad's play() is aborted when its converted WAV loads; the voice marks itself stopped.
-    triggerFrom(voicesRef.current).play().catch(err => {
-      if (err?.name !== 'AbortError') console.error('Audio playback error:', err);
-    });
+    const voices = voicesRef.current;
+    const audition = () => {
+      if (voicesRef.current !== voices) return; // the pad got another sample meanwhile
+      triggerFrom(voices).play().catch(err => {
+        if (err?.name !== 'AbortError') console.error('Audio playback error:', err);
+      });
+    };
+    // An AIFF has no src until its WAV is made, and a play() before that is aborted when the src arrives.
+    // The element effect above asked for the same promise first, so the src is set when this runs.
+    if (sample && needsAuditionConversion(sample)) void auditionUrl(sample).then(url => { if (url) audition(); });
+    else audition();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [auditionToken]);
 

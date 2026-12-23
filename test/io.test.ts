@@ -39,6 +39,11 @@ const quiet = async <T>(fn: () => Promise<T>): Promise<T> => {
 
 // ── Fake FileSystem entries ───────────────────────────────────────────────────
 
+/** The smallest content import accepts under this name: the container header, with nothing to read inside. */
+const stubBytes = (name: string) =>
+  /\.aiff?$/i.test(name) ? 'FORM\0\0\0\0AIFF' : /\.wav$/i.test(name) ? 'RIFF\0\0\0\0WAVE' : 'x';
+const stub = (name: string) => new TextEncoder().encode(stubBytes(name));
+
 type Fake = FileSystemEntry;
 
 const fileEntry = (dir: string, name: string, opts: { reject?: boolean } = {}): Fake => ({
@@ -47,7 +52,7 @@ const fileEntry = (dir: string, name: string, opts: { reject?: boolean } = {}): 
   name,
   fullPath: `${dir}/${name}`,
   file: (ok: (f: File) => void, err: (e: unknown) => void) =>
-    opts.reject ? err(new Error('unreadable')) : ok(new File(['x'], name))
+    opts.reject ? err(new Error('unreadable')) : ok(new File([stubBytes(name)], name))
 } as unknown as Fake);
 
 /** `batchSize` entries per readEntries call, then an empty batch, like the browser. */
@@ -710,7 +715,7 @@ await test('aiffToWav gives up (null) on compression, missing sound data and non
   assert.equal(parseAiffFormat(asBuffer(aiffFile({ compression: 'ima4' })))?.compression, 'ima4');
 });
 
-await test('AIFF import: PCM and AIFF-C NONE/sowt pass through unchanged, other compressions are rejected, unreadable ones left alone', async () => {
+await test('AIFF import: PCM and AIFF-C NONE/sowt pass through unchanged, other compressions and non-AIFF bytes are rejected', async () => {
   const files: [string, Uint8Array][] = [
     ['pcm.aif', aiffFile({})], ['none.aiff', aiffFile({ compression: 'NONE' })], ['sowt.aif', aiffFile({ compression: 'sowt' })],
     ['junk.aif', aiffFile({ junk: 6000 })], ['far.aif', aiffFile({ junk: 70_000 })],
@@ -720,8 +725,8 @@ await test('AIFF import: PCM and AIFF-C NONE/sowt pass through unchanged, other 
   ];
   const report = emptyReport();
   const got = await quiet(() => collectAudioFiles(dirEntry('', 'P', p => files.map(([n, b]) => entryFor(p, n, b))), report));
-  assert.deepEqual(names(got), ['far.aif', 'junk.aif', 'none.aiff', 'pcm.aif', 'sowt.aif', 'x.aif']);
-  assert.deepEqual(report.rejected.map(r => r.name).sort(), ['farulaw.aif', 'float.aif', 'ima4.aiff', 'ulaw.aif']);
+  assert.deepEqual(names(got), ['far.aif', 'junk.aif', 'none.aiff', 'pcm.aif', 'sowt.aif']);
+  assert.deepEqual(report.rejected.map(r => r.name).sort(), ['farulaw.aif', 'float.aif', 'ima4.aiff', 'ulaw.aif', 'x.aif']);
   assert.match(report.rejected.find(r => r.name === 'ulaw.aif')!.reason, /mu-law/);
   const pcm = got.find(g => g.file.name === 'pcm.aif')!.file;
   assert.deepEqual(new Uint8Array(await pcm.arrayBuffer()), aiffFile({}));
@@ -794,7 +799,7 @@ await test('describeScanProgress words the pending row and rounds what is announ
 // ── Picker (<input type="file">) ──────────────────────────────────────────────
 
 /** A File as a directory input reports it: `webkitRelativePath` is read-only, so it is defined on. */
-const picked = (relativePath: string, bytes: Uint8Array | string = 'x'): File => {
+const picked = (relativePath: string, bytes: Uint8Array | string = stubBytes(relativePath)): File => {
   const file = new File([bytes as BlobPart], relativePath.split('/').pop()!);
   if (relativePath.includes('/')) Object.defineProperty(file, 'webkitRelativePath', { value: relativePath, configurable: true });
   return file;
@@ -809,9 +814,9 @@ await test('getFilesFromFileList groups by first path segment with the same path
   assert.deepEqual(viaPicker.map(f => f.name), ['Pack']);
 
   const root = dirEntry('', 'Pack', p => [
-    entryFor(p, 'root.wav', new Uint8Array([1])),
-    dirEntry(p, 'Kicks', q => [entryFor(q, 'k1.wav', new Uint8Array([1])), entryFor(q, 'k2.aif', new Uint8Array([1]))]),
-    dirEntry(p, 'Hats', q => [dirEntry(q, 'Open', r => [entryFor(r, 'oh.wav', new Uint8Array([1]))])])
+    entryFor(p, 'root.wav', stub('root.wav')),
+    dirEntry(p, 'Kicks', q => [entryFor(q, 'k1.wav', stub('k1.wav')), entryFor(q, 'k2.aif', stub('k2.aif'))]),
+    dirEntry(p, 'Hats', q => [dirEntry(q, 'Open', r => [entryFor(r, 'oh.wav', stub('oh.wav'))])])
   ]);
   const viaDrop = await collectAudioFiles(root);
   const pairs = (fs: { file: File; path: string }[]) => fs.map(f => `${f.path}|${f.file.name}`).sort();
@@ -823,7 +828,7 @@ await test('getFilesFromFileList puts files without a relative path in Dropped F
   const got = await getFilesFromFileList([picked('a.wav'), picked('b.aiff'), picked('c.mp3')]);
   assert.deepEqual(got.map(f => f.name), ['Dropped Files']);
   assert.deepEqual(got[0].files.map(f => [f.file.name, f.path]), [['a.wav', ''], ['b.aiff', '']]);
-  const items = { length: 1, 0: { kind: 'file', webkitGetAsEntry: () => entryFor('', 'a.wav', new Uint8Array([1])) } } as unknown as DataTransferItemList;
+  const items = { length: 1, 0: { kind: 'file', webkitGetAsEntry: () => entryFor('', 'a.wav', stub('a.wav')) } } as unknown as DataTransferItemList;
   assert.equal((await getFilesFromDataTransfer(items))[0].files[0].path, '');
 });
 
@@ -891,8 +896,8 @@ const slowEntry = (dir: string, name: string, bytes: Uint8Array, delayMs: number
 await test('collectAudioFiles never calls file() on a non-audio entry', async () => {
   const probe = { now: 0, max: 0, calls: [] as string[] };
   const root = dirEntry('', 'Pack', p => [
-    slowEntry(p, 'a.asd', new Uint8Array([1]), 0, probe), slowEntry(p, 'a.json', new Uint8Array([1]), 0, probe),
-    slowEntry(p, '._a.wav', new Uint8Array([1]), 0, probe), slowEntry(p, 'a.wav', new Uint8Array([1]), 0, probe)
+    slowEntry(p, 'a.asd', stub('a.asd'), 0, probe), slowEntry(p, 'a.json', stub('a.json'), 0, probe),
+    slowEntry(p, '._a.wav', stub('._a.wav'), 0, probe), slowEntry(p, 'a.wav', stub('a.wav'), 0, probe)
   ]);
   assert.deepEqual(names(await collectAudioFiles(root)), ['a.wav']);
   assert.deepEqual(probe.calls, ['a.wav']);
@@ -901,7 +906,7 @@ await test('collectAudioFiles never calls file() on a non-audio entry', async ()
 await test('collectAudioFiles reads several files at once, never more than SCAN_CONCURRENCY', async () => {
   const probe = { now: 0, max: 0, calls: [] as string[] };
   const root = dirEntry('', 'Pack', p =>
-    Array.from({ length: 100 }, (_, i) => slowEntry(p, `s${i}.wav`, new Uint8Array([1]), 2, probe)));
+    Array.from({ length: 100 }, (_, i) => slowEntry(p, `s${i}.wav`, stub(`s${i}.wav`), 2, probe)));
   assert.equal((await collectAudioFiles(root)).length, 100);
   assert.ok(probe.max > 1, `expected overlap, saw ${probe.max}`);
   assert.ok(probe.max <= SCAN_CONCURRENCY, `saw ${probe.max} in flight`);
@@ -1088,6 +1093,45 @@ await test('stored settings round-trip, and bad or unavailable storage falls bac
   saveBatchSize(5, throwing);
   assert.equal(loadBatchSize(null), BATCH_DEFAULT);
   saveBatchSize(5, null);
+});
+
+await test('odd-length data chunks get the RIFF pad byte', async () => {
+  for (const blob of [
+    encodeWav([new Float32Array(5).fill(0.5)], 44100, 24),
+    aiffToWav(asBuffer(aiffFile({ bits: 8, sound: [1, 2, 3] })))!
+  ]) {
+    const view = new DataView(await blob.arrayBuffer());
+    assert.equal(view.byteLength % 2, 0, 'file length is even');
+    assert.equal(view.getUint32(4, true), view.byteLength - 8, 'RIFF size covers the pad');
+    assert.equal(view.getUint32(40, true) % 2, 1, 'data size stays the real length');
+  }
+});
+
+await test('an AIFF that cannot be converted is rejected at import', async () => {
+  const noSound = aiffFile({}).slice(0, 38); // FORM + COMM, no SSND
+  const files = [
+    new File([noSound], 'nossnd.aif'),
+    new File([aiffFile({ frames: 0 })], 'noframes.aif'),
+    new File([aiffFile({ ch: 9, sound: Array(18).fill(1) })], 'nine.aif'),
+    new File([aiffFile({ sound: [] })], 'empty.aif'),
+    new File([aiffFile({})], 'good.aif')
+  ];
+  const report = { converted: [], rejected: [] as { name: string; reason: string }[], skippedFolders: [] };
+  const groups = await quiet(() => getFilesFromFileList(files, { report }));
+  assert.deepEqual(groups.flatMap(g => g.files.map(f => f.file.name)), ['good.aif']);
+  assert.deepEqual(report.rejected.map(r => r.name), ['nossnd.aif', 'noframes.aif', 'nine.aif', 'empty.aif']);
+});
+
+await test('a file that is not the audio its name says is rejected at import', async () => {
+  const mp3 = `ID3\x03\x00${'a'.repeat(100)}`;
+  const files = [
+    picked('P/text.wav', 'not audio at all'), picked('P/renamed.wav', mp3), picked('P/empty.wav', ''),
+    picked('P/renamed.aif', mp3), picked('P/wave.aif', stubBytes('a.wav')), picked('P/ok.wav'), picked('P/ok.aif')
+  ];
+  const report = { converted: [], rejected: [] as { name: string; reason: string }[], skippedFolders: [] };
+  const groups = await quiet(() => getFilesFromFileList(files, { report }));
+  assert.deepEqual(groups.flatMap(x => x.files.map(f => f.file.name)), ['ok.wav', 'ok.aif']);
+  assert.deepEqual(report.rejected.map(r => r.name), ['text.wav', 'renamed.wav', 'empty.wav', 'renamed.aif', 'wave.aif']);
 });
 
 if (failures > 0) {

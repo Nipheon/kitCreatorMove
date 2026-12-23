@@ -40,7 +40,7 @@ import {
 import { recordKit, uniqueKitCount } from '../src/utils/freshness';
 import { BATCH_MAX } from '../src/utils/storedSettings';
 import {
-  countKitsWithEmptyPads, emptyPadsNotice, generateRandomKit, isUsableSample, kindCountsByRow, placeSample, rerollSinglePad
+  countKitsWithEmptyPads, emptyPadsNotice, generateRandomKit, isUsableSample, kindCountsByRow, placeSample, rerollSinglePad, swapLocks
 } from '../src/utils/kitGenerator';
 import {
   buildBatch, DEFAULT_PREFIX, heldLayout, KIT_SUFFIXES, kitNameFor, MULTI_FOLDER_PREFIX,
@@ -3919,12 +3919,6 @@ await test('placeSample: a sample already on another pad swaps places; an empty 
   }
 });
 
-if (failures > 0) {
-  console.error(`\n${failures} test(s) failed`);
-  process.exit(1);
-}
-console.log('\nall tests passed');
-
 await test('ABC Samba C Hat and O Hat', async () => {
   assert.equal(categorizeSample('ABC_Samba_C_Hat.wav'), 'CHH');
   assert.equal(categorizeSample('ABC_Samba_O_Hat.wav'), 'OHH');
@@ -3932,3 +3926,71 @@ await test('ABC Samba C Hat and O Hat', async () => {
   // assert.equal(categorizeSample('ABC_Samba_CHat.wav'), 'CHH');
   // assert.equal(categorizeSample('ABC_Samba_OHat.wav'), 'OHH');
 });
+
+await test('a name or folder holding "constructor" classifies instead of throwing', () => {
+  assert.deepEqual(classifySample('Constructor 01.wav'), { category: 'Other', kind: 'other' });
+  assert.equal(categorizeSample('01.wav', '/Beat Constructor'), 'Other');
+  assert.equal(categorizeSample('BeatConstructor_01.wav'), 'Other');
+});
+
+await test('the ordinal "3rd" is not read as "rd" (ride)', () => {
+  assert.deepEqual(classifySample('Tom 3rd.wav'), { category: 'Perc', kind: 'tom' });
+  assert.equal(categorizeSample('Vox 3rd.wav'), 'Other');
+  assert.equal(categorizeSample('Piano 23rd.wav'), 'Other');
+  assert.equal(categorizeSample('01.wav', '/Pack/3rd Party'), 'Other');
+  assert.equal(categorizeSample('Ride 3rd.wav'), 'Crash');
+  assert.equal(categorizeSample('RD03.wav'), 'Crash');
+  assert.equal(categorizeSample('03RD.wav'), 'Crash', 'a padded index with a ride code is not an ordinal');
+  for (const code of ['3RD.wav', 'Kit 3RD.wav', '808_3RD.wav', '23RD.wav']) assert.equal(categorizeSample(code), 'Crash', code);
+});
+
+await test('Open/Closed subfolders work when the dropped folder is the hat folder itself', () => {
+  assert.equal(categorizeSample('01.wav', '/Hats/Open'), 'OHH');
+  assert.equal(categorizeSample('01.wav', '/Hats/Closed'), 'CHH');
+  assert.equal(categorizeSample('Hat 01.wav', '/Hats/Open'), 'OHH');
+  assert.equal(categorizeSample('01.wav', '/Pack/Open/Hats'), 'OHH');
+  assert.equal(categorizeSample('Hat 01.wav', '/Pack/Open/Hats'), 'OHH');
+  assert.equal(categorizeSample('01.wav', '/Kicks/Open'), 'Other');
+});
+
+await test('a "Drum and Bass" folder names a genre, it does not make its files non-drum', () => {
+  for (const folder of ['/Pack/Drum & Bass One Shots', '/Drum and Bass Kit', '/Pack/Drum n Bass', '/Pack/drum_and_bass']) {
+    assert.equal(looksNonDrum('Other', 'x1.wav', folder), false, folder);
+  }
+  assert.equal(looksNonDrum('Other', 'drum and bass 01.wav'), false);
+  assert.equal(looksNonDrum('Other', 'x1.wav', '/Pack/Bass'), true);
+  assert.equal(looksNonDrum('Other', 'x1.wav', '/Pack/Drum and Bass/Vocals'), true);
+});
+
+await test('a lock follows its sample when a pick swaps two pads', () => {
+  const [a, b, c] = ['a.wav', 'b.wav', 'c.wav'].map(n => makeSample(n, 'Kick'));
+  const kit = [a, b, null];
+  assert.deepEqual(swapLocks([true, false, false], kit, 1, a), [false, true, false], 'the locked sample moves to pad 2');
+  assert.deepEqual(swapLocks([true, false, false], kit, 2, a), [false, false, true], 'no empty pad is left locked');
+  assert.deepEqual(swapLocks([false, true, false], kit, 1, c), [false, true, false], 'a sample from outside keeps the pad lock');
+});
+
+await test('a refill after Exclude does not bring back the same audio under another name', async () => {
+  const kicks = ['k1', 'k1 copy', 'k2'].map(n => makeSample(`${n}.wav`, 'Kick'));
+  const excluded = { ...kicks[0], isExcluded: true };
+  const identity = async (s: Sample) => s.name.replace(' copy', '');
+  for (let run = 0; run < 20; run++) {
+    const samples = [excluded, { ...kicks[1] }, { ...kicks[2] }];
+    const result = await generateRandomKit(samples, [], {}, undefined, { identityOf: identity, avoid: [excluded] });
+    assert.ok(!result.kit.some(s => s?.name === 'k1 copy.wav'), `run ${run} put the copy back`);
+    assert.ok(!samples[1].isDuplicate, 'skipped for this draw only, not flagged: no pad holds that audio');
+  }
+});
+
+await test('ordinary words that only contain a drum word glued are not read as drums', () => {
+  for (const word of ['Joyride', 'Enclave', 'Fleetwood', 'Eastwood', 'Sidekick', 'Percy']) {
+    assert.equal(categorizeSample(`${word}.wav`), 'Other', word);
+    assert.equal(categorizeSample('01.wav', `/Pack/${word}`), 'Other', `folder ${word}`);
+  }
+});
+
+if (failures > 0) {
+  console.error(`\n${failures} test(s) failed`);
+  process.exit(1);
+}
+console.log('\nall tests passed');

@@ -107,6 +107,8 @@ export interface DrawHooks {
   identityOf?: IdentityFn;
   /** Called with (pads decided, pads to fill); the last call has checked === total. */
   onProgress?: (checked: number, total: number) => void;
+  /** Full generate only: samples whose audio must not come back under another name (just excluded). */
+  avoid?: readonly Sample[];
   /** Single-pad reroll only: which pads are locked, so a closed-hat reroll never overwrites a locked open pad. */
   lockedPads?: readonly boolean[];
 }
@@ -446,7 +448,7 @@ export async function generateRandomKit(
   lockedSamples: (Sample | null)[] = [],
   options: KitOptions = {},
   heldLayout?: PadLayout,
-  { identityOf: identity = identityOf, onProgress }: DrawHooks = {}
+  { identityOf: identity = identityOf, onProgress, avoid = [] }: DrawHooks = {}
 ): Promise<KitResult> {
   // Filtered before choosing the layout too: a folder of hat loops must not decide
   // which layout the kit uses.
@@ -474,6 +476,9 @@ export async function generateRandomKit(
     if (used.has(id)) lockedDuplicates.push(i);
     used.add(id);
   }
+  const avoided = new Set<string>();
+  for (const s of avoid) avoided.add(await identity(s));
+  avoided.forEach(id => used.add(id));
 
   usable.forEach(s => {
     if (!lockedIds.has(s.id)) pools[poolCategoryFor(s)].push(s);
@@ -548,6 +553,9 @@ export async function generateRandomKit(
     }
   }
 
+  // Those were skipped for this draw only: no pad holds their audio, so they are not duplicates.
+  for (const s of usable) if (s.isDuplicate && avoided.has(await identity(s))) s.isDuplicate = false;
+
   const result: KitResult = { kit, layout, ...summarisePads(kit, layout, availableRoles(usable)) };
   if (lockedDuplicates.length > 0) result.lockedDuplicates = lockedDuplicates;
   return result;
@@ -583,6 +591,22 @@ export function placeSample(
   const usable = samples.filter(s => isUsableSample(s, options));
   const { lockedDuplicates: _stale, ...rest } = current;
   return { ...rest, kit, ...summarisePads(kit, current.layout, availableRoles(usable)) };
+}
+
+/**
+ * A lock protects a sample, not a position: when a pick swaps two pads (see `placeSample`), their locks
+ * swap with them, so the locked sample stays protected and no empty pad is left locked.
+ */
+export function swapLocks(
+  locks: readonly boolean[],
+  currentKit: (Sample | null)[],
+  index: number,
+  sample: Sample
+): boolean[] {
+  const next = [...locks];
+  const from = currentKit.findIndex((s, i) => i !== index && s?.id === sample.id);
+  if (from >= 0) [next[index], next[from]] = [locks[from], locks[index]];
+  return next;
 }
 
 export async function rerollSinglePad(
